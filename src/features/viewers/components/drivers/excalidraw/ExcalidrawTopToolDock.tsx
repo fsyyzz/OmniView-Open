@@ -24,6 +24,7 @@ import {
   AlignStartHorizontal,
   AlignCenterHorizontal,
   AlignEndHorizontal,
+  Focus,
   Trash2,
   CopyPlus,
 } from 'lucide-react';
@@ -212,7 +213,7 @@ export const ExcalidrawTopToolDock: React.FC<ExcalidrawTopToolDockProps> = ({
 
       {/* 右侧：智能对齐快捷条 + 磁吸开关 + 快捷键指南 + 右侧属性栏开关 */}
       <div className="flex items-center gap-1.5 shrink-0">
-        {selectedCount >= 2 && (
+        {selectedCount >= 1 && (
           <div
             style={{
               backgroundColor: 'var(--ov-surface-header)',
@@ -223,50 +224,58 @@ export const ExcalidrawTopToolDock: React.FC<ExcalidrawTopToolDockProps> = ({
             <button
               type="button"
               onClick={() => onAlign('align-left')}
-              className="p-1 rounded hover:bg-[var(--ov-surface)] transition"
-              title={isZh ? '左对齐选中图元' : 'Align Left'}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '靠左对齐' : 'Align Left'}
             >
               <AlignStartVertical className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onAlign('align-center')}
-              className="p-1 rounded hover:bg-[var(--ov-surface)] transition"
-              title={isZh ? '水平居中对齐' : 'Align Horizontal Center'}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '水平居中' : 'Align Horizontal Center'}
             >
               <AlignCenterVertical className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onAlign('align-right')}
-              className="p-1 rounded hover:bg-[var(--ov-surface)] transition"
-              title={isZh ? '右对齐选中图元' : 'Align Right'}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '靠右对齐' : 'Align Right'}
             >
               <AlignEndVertical className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onAlign('align-top')}
-              className="p-1 rounded hover:bg-[var(--ov-surface)] transition"
-              title={isZh ? '顶对齐选中图元' : 'Align Top'}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '靠上对齐' : 'Align Top'}
             >
               <AlignStartHorizontal className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onAlign('align-middle')}
-              className="p-1 rounded hover:bg-[var(--ov-surface)] transition"
-              title={isZh ? '垂直居中对齐' : 'Align Vertical Middle'}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '垂直居中' : 'Align Vertical Middle'}
             >
               <AlignCenterHorizontal className="w-3.5 h-3.5" />
             </button>
             <button
               type="button"
               onClick={() => onAlign('align-bottom')}
-              className="p-1 rounded hover:bg-[var(--ov-surface)] transition"
-              title={isZh ? '底对齐选中图元' : 'Align Bottom'}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '靠下对齐' : 'Align Bottom'}
             >
               <AlignEndHorizontal className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onAlign('align-center-both')}
+              className="p-1 rounded hover:bg-[var(--ov-surface)] transition cursor-pointer"
+              title={isZh ? '水平垂直居中' : 'Center Both'}
+            >
+              <Focus className="w-3.5 h-3.5" />
             </button>
           </div>
         )}

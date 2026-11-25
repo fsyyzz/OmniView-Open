@@ -636,8 +636,11 @@ export async function renderExcalidrawToSvgString(
   elements.forEach((el) => {
     if (el.isHidden) return;
     const stroke = el.strokeColor || (isDark ? '#e6edf3' : '#1e1e1e');
-    const fill = el.backgroundColor === 'transparent' ? 'none' : (el.backgroundColor || 'none');
     const fillStyle = el.fillStyle || 'hachure';
+    const fill =
+      !el.backgroundColor || el.backgroundColor === 'transparent' || fillStyle === 'none'
+        ? 'none'
+        : el.backgroundColor;
     const strokeWidth = el.strokeWidth || 1;
     const roughness = typeof el.roughness === 'number' ? el.roughness : 1;
     const seed = typeof el.seed === 'number' ? el.seed : 1337;
@@ -647,8 +650,9 @@ export async function renderExcalidrawToSvgString(
 
     if (el.type === 'frame') {
       const frameName = String(el.name || 'Frame').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const frameTextColor = el.textColor || stroke;
       svgElements += `<g opacity="${opacity}" ${transform}>
-        <text x="${el.x + 4}" y="${el.y - 8}" font-size="12" font-family="system-ui, sans-serif" font-weight="600" fill="${stroke}">${frameName}</text>
+        <text x="${el.x + 4}" y="${el.y - 8}" font-size="12" font-family="system-ui, sans-serif" font-weight="600" fill="${frameTextColor}">${frameName}</text>
         <rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}" rx="8" fill="none" stroke="${stroke}" stroke-width="1.5" stroke-dasharray="6,6" />
       </g>\n`;
     } else if (el.type === 'rectangle') {
@@ -712,8 +716,19 @@ export async function renderExcalidrawToSvgString(
       const align = el.textAlign || 'left';
       const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
       const baseX = align === 'center' ? (el.x || 0) + (el.width || 0) / 2 : align === 'right' ? (el.x || 0) + (el.width || 0) : (el.x || 0);
+      const contentH = lines.length <= 1 ? fontSize * 1.2 : fontSize * 1.2 + (lines.length - 1) * fontSize * 1.25;
+      const boxH = Math.max(contentH, el.height || contentH);
+      const vAlign = el.verticalAlign || 'top';
+      const vOffset = !el.containerId
+        ? vAlign === 'bottom'
+          ? Math.max(0, boxH - contentH)
+          : vAlign === 'middle'
+          ? Math.max(0, (boxH - contentH) / 2)
+          : 0
+        : 0;
+      const baseY = (el.y || 0) + vOffset + fontSize * 0.85;
       const textLines = lines.map((line: string, idx: number) => `<tspan x="${baseX}" dy="${idx === 0 ? 0 : fontSize * 1.25}">${line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</tspan>`).join('');
-      svgElements += `<text x="${baseX}" y="${el.y + fontSize * 0.85}" text-anchor="${anchor}" font-size="${fontSize}" font-family="${fontFamily}" fill="${stroke}" opacity="${opacity}" ${transform}>${textLines}</text>\n`;
+      svgElements += `<text x="${baseX}" y="${baseY}" text-anchor="${anchor}" font-size="${fontSize}" font-family="${fontFamily}" fill="${stroke}" opacity="${opacity}" ${transform}>${textLines}</text>\n`;
     }
   });
 

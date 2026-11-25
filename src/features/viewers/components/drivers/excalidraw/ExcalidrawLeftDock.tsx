@@ -225,7 +225,7 @@ export const ExcalidrawLeftDock: React.FC<ExcalidrawLeftDockProps> = ({
                         className="w-2.5 h-2.5 rounded-sm shrink-0 border"
                         style={{
                           backgroundColor:
-                            el.backgroundColor && el.backgroundColor !== 'transparent'
+                            el.backgroundColor && el.backgroundColor !== 'transparent' && el.fillStyle !== 'none'
                               ? el.backgroundColor
                               : 'transparent',
                           borderColor: el.strokeColor || 'var(--ov-text-secondary)',

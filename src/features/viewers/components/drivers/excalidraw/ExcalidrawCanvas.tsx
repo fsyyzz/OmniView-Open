@@ -10,6 +10,8 @@ import {
   DEFAULT_EXCALIDRAW_STYLE,
   ExcalidrawDefaultStyle,
   AlignmentAction,
+  AlignmentTargetMode,
+  BoundingBox,
   LayerOrderAction,
   generateRoughRectPath,
   generateRoughDiamondPath,
@@ -17,6 +19,7 @@ import {
   generateHachureFillPath,
   getElementBounds,
   getSelectionBounds,
+  findContainingFrame,
   hitTestElements,
   getElementsInMarquee,
   getResizeHandles,
@@ -29,6 +32,7 @@ import {
   cloneSelectedElements,
   groupSelectedElements,
   ungroupSelectedElements,
+  applyStylePatchToElements,
 } from './excalidrawStudioEngine';
 import { ExcalidrawTopToolDock } from './ExcalidrawTopToolDock';
 import { ExcalidrawLeftDock } from './ExcalidrawLeftDock';
@@ -102,7 +106,15 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
   const [showLeftDock, setShowLeftDock] = useState<boolean>(true);
   const [showRightInspector, setShowRightInspector] = useState<boolean>(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [defaultStyle, setDefaultStyle] = useState<ExcalidrawDefaultStyle>(DEFAULT_EXCALIDRAW_STYLE);
+  const [alignTargetMode, setAlignTargetMode] = useState<AlignmentTargetMode>('auto');
+  const [defaultStyle, setDefaultStyle] = useState<ExcalidrawDefaultStyle>(() => {
+    const bg = initialParsedData?.appState?.viewBackgroundColor || (isDarkTheme ? '#121212' : '#ffffff');
+    const isDarkBg = ['#121212', '#0f172a', '#1e1b4b', '#1e293b', '#000000'].includes(String(bg).toLowerCase());
+    return {
+      ...DEFAULT_EXCALIDRAW_STYLE,
+      textColor: isDarkBg ? '#e2e8f0' : '#1e293b',
+    };
+  });
   const clipboardRef = useRef<any[]>([]);
 
   // 视口变换 (Pan & Zoom)
@@ -335,13 +347,52 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
     commitElements(nextElements);
   }, [isViewOnly, elements, commitElements]);
 
+  const getViewportWorldBounds = useCallback((): BoundingBox => {
+    const x = -pan.x / zoom;
+    const y = -pan.y / zoom;
+    const width = viewportSize.width / zoom;
+    const height = viewportSize.height / zoom;
+    return {
+      x,
+      y,
+      width,
+      height,
+      cx: x + width / 2,
+      cy: y + height / 2,
+      right: x + width,
+      bottom: y + height,
+    };
+  }, [pan, zoom, viewportSize]);
+
   const handleAlign = useCallback(
     (action: AlignmentAction) => {
-      if (isViewOnly || selectedIds.size < 2) return;
-      const next = alignAndDistributeElements(elements, selectedIds, action);
+      if (isViewOnly || selectedIds.size === 0) return;
+      const effectiveMode: AlignmentTargetMode =
+        selectedIds.size >= 2
+          ? alignTargetMode === 'canvas'
+            ? 'canvas'
+            : 'selection'
+          : alignTargetMode === 'selection'
+          ? 'auto'
+          : alignTargetMode;
+      const isFrameTarget =
+        effectiveMode === 'frame' ||
+        (effectiveMode === 'auto' &&
+          selectedIds.size === 1 &&
+          Boolean(
+            findContainingFrame(
+              elements.find((el) => el && !el.isDeleted && selectedIds.has(el.id)),
+              elements
+            )
+          ));
+      const next = alignAndDistributeElements(elements, selectedIds, action, {
+        referenceBounds: getViewportWorldBounds(),
+        targetMode: effectiveMode,
+        padding: isFrameTarget ? 16 : 24 / zoom,
+      });
       commitElements(next);
     },
-    [isViewOnly, selectedIds, elements, commitElements]
+    [isViewOnly, selectedIds, alignTargetMode, elements, getViewportWorldBounds, zoom, commitElements]
   );
 
   const handleLayerOrder = useCallback(
@@ -546,7 +597,7 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
         width: Math.max(80, b.width - 24),
         height: Math.max(32, b.height - 16),
         fontSize: existingBoundText?.fontSize || defaultStyle.fontSize,
-        strokeColor: hit.strokeColor || defaultStyle.strokeColor,
+        strokeColor: existingBoundText?.strokeColor || hit.textColor || defaultStyle.textColor,
         isNew: !existingBoundText,
       });
       setTimeout(() => inlineTextareaRef.current?.focus(), 20);
@@ -564,7 +615,7 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
         width: Math.max(120, b.width + 20),
         height: Math.max(32, b.height + 10),
         fontSize: hit.fontSize || defaultStyle.fontSize,
-        strokeColor: hit.strokeColor || defaultStyle.strokeColor,
+        strokeColor: hit.strokeColor || defaultStyle.textColor,
         isNew: false,
       });
       setTimeout(() => inlineTextareaRef.current?.focus(), 20);
@@ -581,7 +632,7 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
       width: 180,
       height: 36,
       fontSize: defaultStyle.fontSize,
-      strokeColor: defaultStyle.strokeColor,
+      strokeColor: defaultStyle.textColor,
       isNew: true,
     });
     setTimeout(() => inlineTextareaRef.current?.focus(), 20);
@@ -602,10 +653,15 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
     }
 
     const lines = trimmed.split('\n');
-    const calcH = Math.max(24, lines.length * fontSize * 1.3);
+    const existingIdx = elements.findIndex((el) => el.id === elementId);
+    const existingEl = existingIdx >= 0 ? elements[existingIdx] : null;
+    const containerEl = containerId
+      ? elements.find((el) => el && !el.isDeleted && el.id === containerId)
+      : null;
+    const minH = Math.max(24, lines.length * fontSize * 1.3);
+    const calcH = !containerId && existingEl ? Math.max(existingEl.height || 0, minH) : minH;
     const calcW = containerId ? width : Math.max(60, Math.max(...lines.map((l) => l.length)) * fontSize * 0.65);
 
-    const existingIdx = elements.findIndex((el) => el.id === elementId);
     let next = [...elements];
 
     const textNode = {
@@ -617,15 +673,21 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
       height: calcH,
       text: trimmed,
       fontSize,
-      fontFamily: defaultStyle.fontFamily,
-      textAlign: containerId ? 'center' : defaultStyle.textAlign,
-      verticalAlign: containerId ? 'middle' : 'top',
+      fontFamily: existingEl?.fontFamily || defaultStyle.fontFamily,
+      textAlign:
+        existingEl?.textAlign ||
+        containerEl?.textAlign ||
+        (containerId ? 'center' : defaultStyle.textAlign),
+      verticalAlign:
+        existingEl?.verticalAlign ||
+        containerEl?.verticalAlign ||
+        defaultStyle.verticalAlign,
       containerId: containerId || null,
       strokeColor,
       backgroundColor: 'transparent',
-      opacity: 100,
-      seed: Math.floor(Math.random() * 100000),
-      version: 1,
+      opacity: existingEl?.opacity ?? 100,
+      seed: existingEl?.seed ?? Math.floor(Math.random() * 100000),
+      version: (existingEl?.version || 0) + 1,
       isDeleted: false,
     };
 
@@ -805,7 +867,7 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
         width: 180,
         height: 34,
         fontSize: defaultStyle.fontSize,
-        strokeColor: defaultStyle.strokeColor,
+        strokeColor: defaultStyle.textColor,
         isNew: true,
       });
       if (!keepToolActive) setActiveTool('select');
@@ -1203,6 +1265,25 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
     [elements, selectedIds]
   );
 
+  const totalElementCount = useMemo(
+    () =>
+      elements.filter((el) => el && !el.isDeleted && !el.isHidden && !(el.type === 'text' && el.containerId)).length,
+    [elements]
+  );
+
+  const containingFrame = useMemo(
+    () => (selectedElements.length === 1 ? findContainingFrame(selectedElements[0], elements) : null),
+    [selectedElements, elements]
+  );
+
+  const primaryBoundTextElement = useMemo(() => {
+    const primary = selectedElements[0];
+    if (!primary || primary.type === 'text') return null;
+    return (
+      elements.find((el) => el && !el.isDeleted && el.type === 'text' && el.containerId === primary.id) || null
+    );
+  }, [selectedElements, elements]);
+
   // 当前所有可供箭头磁吸的形状锚点
   const allSnapPorts = useMemo(() => {
     if (effectiveTool !== 'arrow' || !smartSnapEnabled) return [];
@@ -1358,11 +1439,11 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
               {elements.map((el) => {
                 if (!el || el.isDeleted || el.isHidden) return null;
                 const stroke = el.strokeColor || (isDarkTheme ? '#e2e8f0' : '#1e293b');
+                const fillStyle = el.fillStyle || 'hachure';
                 const fill =
-                  !el.backgroundColor || el.backgroundColor === 'transparent'
+                  !el.backgroundColor || el.backgroundColor === 'transparent' || fillStyle === 'none'
                     ? 'none'
                     : el.backgroundColor;
-                const fillStyle = el.fillStyle || 'hachure';
                 const strokeWidth = el.strokeWidth || 2;
                 const roughness = typeof el.roughness === 'number' ? el.roughness : 1;
                 const seed = typeof el.seed === 'number' ? el.seed : 1337;
@@ -1382,7 +1463,7 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
                         y={el.y - 8}
                         fontSize={12}
                         fontWeight={600}
-                        fill={stroke}
+                        fill={el.textColor || stroke}
                         fontFamily="system-ui, sans-serif"
                       >
                         {el.name || 'Frame'}
@@ -1614,11 +1695,23 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
                       : align === 'right'
                       ? (el.x || 0) + (el.width || 0)
                       : el.x || 0;
+                  const contentH =
+                    lines.length <= 1 ? fontSize * 1.2 : fontSize * 1.2 + (lines.length - 1) * fontSize * 1.25;
+                  const boxH = Math.max(contentH, el.height || contentH);
+                  const vAlign = el.verticalAlign || 'top';
+                  const vOffset = !el.containerId
+                    ? vAlign === 'bottom'
+                      ? Math.max(0, boxH - contentH)
+                      : vAlign === 'middle'
+                      ? Math.max(0, (boxH - contentH) / 2)
+                      : 0
+                    : 0;
+                  const baseY = (el.y || 0) + vOffset + fontSize * 0.9;
                   return (
                     <text
                       key={el.id}
                       x={baseX}
-                      y={(el.y || 0) + fontSize * 0.9}
+                      y={baseY}
                       textAnchor={anchor}
                       fontSize={fontSize}
                       fontFamily={el.fontFamily === 2 ? 'monospace' : 'system-ui, sans-serif'}
@@ -1830,23 +1923,15 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
           <ExcalidrawRightInspector
             isZh={isZh}
             selectedElements={selectedElements}
+            boundTextElement={primaryBoundTextElement}
+            totalElementCount={totalElementCount}
+            containingFrameName={containingFrame ? String(containingFrame.name || 'Frame') : null}
+            alignTargetMode={alignTargetMode}
+            onAlignTargetModeChange={setAlignTargetMode}
             defaultStyle={defaultStyle}
             onUpdateDefaultStyle={(patch) => setDefaultStyle((prev) => ({ ...prev, ...patch }))}
             onUpdateSelectedProps={(patch) => {
-              const next = elements.map((el) => {
-                if (selectedIds.has(el.id)) {
-                  return { ...el, ...patch };
-                }
-                if (el.type === 'text' && el.containerId && selectedIds.has(el.containerId)) {
-                  const textPatch: Record<string, any> = {};
-                  if (patch.strokeColor) textPatch.strokeColor = patch.strokeColor;
-                  if (patch.fontSize) textPatch.fontSize = patch.fontSize;
-                  if (patch.textAlign) textPatch.textAlign = patch.textAlign;
-                  return { ...el, ...textPatch };
-                }
-                return el;
-              });
-              commitElements(syncBoundElementsAfterTransform(next));
+              commitElements(applyStylePatchToElements(elements, selectedIds, patch));
             }}
             onUpdateSelectedGeometry={(geom) => {
               const next = elements.map((el) => {
@@ -1889,6 +1974,7 @@ export const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
           onCopy={handleCopySelected}
           onPaste={handlePaste}
           onDuplicate={handleDuplicateSelected}
+          onAlign={handleAlign}
           onLayerOrder={handleLayerOrder}
           onGroup={handleGroup}
           onUngroup={handleUngroup}

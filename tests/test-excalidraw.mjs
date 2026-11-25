@@ -70,6 +70,7 @@ import {
   getFramesFromElements,
   autoCreateFrames,
   detectDanglingArrows,
+  renderExcalidrawToSvgString,
 } from '../src/features/viewers/components/drivers/excalidraw/excalidrawEngine.ts';
 
 assert.ok(Array.isArray(EXCALIDRAW_TEMPLATES) && EXCALIDRAW_TEMPLATES.length >= 4, '模板库应包含至少4种预置模板');
@@ -184,6 +185,10 @@ import {
   findNearestSnapPort,
   syncBoundElementsAfterTransform,
   alignAndDistributeElements,
+  findContainingFrame,
+  PC_FILL_PALETTE,
+  PC_TEXT_PALETTE,
+  applyStylePatchToElements,
   reorderElementsLayer,
   cloneSelectedElements,
   groupSelectedElements,
@@ -286,5 +291,190 @@ assert.strictEqual(clonedRes.nextElements.length, 4, '克隆后图元总数应 +
 assert.strictEqual(clonedRes.nextElements[3].x, 50, '克隆图元 X 坐标应偏移 +30');
 console.log('✅ 图层排序、克隆与编组解组测试通过');
 
-console.log('🎉 Excalidraw 全部 16 组全能套件单元测试 100% 全部通过！\n');
+// 17. 测试单选图形（矩形/菱形/椭圆/文本/箭头/画笔）相对画布靠左/靠右/靠上/靠下/居中对齐
+console.log('--- 测试 17: 单选多种图形位置对齐 (靠左/右/上/下/居中) ---');
+const viewportRef = { x: 0, y: 0, width: 1000, height: 600, cx: 500, cy: 300, right: 1000, bottom: 600 };
+const singleShapes = [
+  { id: 's-rect', type: 'rectangle', x: 300, y: 200, width: 120, height: 60 },
+  { id: 's-diamond', type: 'diamond', x: 250, y: 180, width: 100, height: 80 },
+  { id: 's-ellipse', type: 'ellipse', x: 400, y: 150, width: 80, height: 80 },
+  { id: 's-text', type: 'text', x: 180, y: 120, width: 100, height: 24, text: 'Label' },
+  { id: 's-arrow', type: 'arrow', x: 200, y: 150, width: 100, height: 40, points: [[0, 0], [100, 40]] },
+  { id: 's-free', type: 'freedraw', x: 220, y: 160, width: 60, height: 40, points: [[0, 0], [60, 20], [30, 40]] },
+];
+
+const leftRect = alignAndDistributeElements(singleShapes, new Set(['s-rect']), 'align-left', { referenceBounds: viewportRef, padding: 20 });
+assert.strictEqual(getElementBounds(leftRect.find(e => e.id === 's-rect')).x, 20, '单选矩形靠左应对齐视口左边缘 + padding(20)');
+
+const rightDiamond = alignAndDistributeElements(singleShapes, new Set(['s-diamond']), 'align-right', { referenceBounds: viewportRef, padding: 20 });
+assert.strictEqual(getElementBounds(rightDiamond.find(e => e.id === 's-diamond')).right, 980, '单选菱形靠右应对齐视口右边缘 - padding(20)');
+
+const topEllipse = alignAndDistributeElements(singleShapes, new Set(['s-ellipse']), 'align-top', { referenceBounds: viewportRef, padding: 20 });
+assert.strictEqual(getElementBounds(topEllipse.find(e => e.id === 's-ellipse')).y, 20, '单选椭圆靠上应对齐视口上边缘 + padding(20)');
+
+const bottomText = alignAndDistributeElements(singleShapes, new Set(['s-text']), 'align-bottom', { referenceBounds: viewportRef, padding: 20 });
+assert.strictEqual(getElementBounds(bottomText.find(e => e.id === 's-text')).bottom, 580, '单选文本靠下应对齐视口下边缘 - padding(20)');
+
+const centeredArrow = alignAndDistributeElements(singleShapes, new Set(['s-arrow']), 'align-center-both', { referenceBounds: viewportRef, padding: 20 });
+const arrowBounds = getElementBounds(centeredArrow.find(e => e.id === 's-arrow'));
+assert.strictEqual(arrowBounds.cx, 500, '单选箭头正中居中后 cx 应等于视口中心 500');
+assert.strictEqual(arrowBounds.cy, 300, '单选箭头正中居中后 cy 应等于视口中心 300');
+
+const centeredFree = alignAndDistributeElements(singleShapes, new Set(['s-free']), 'align-center', { referenceBounds: viewportRef, padding: 20 });
+assert.strictEqual(getElementBounds(centeredFree.find(e => e.id === 's-free')).cx, 500, '单选画笔水平居中后 cx 应为 500');
+
+// Frame 内部单选图元默认优先相对所属画框对齐
+const framedScene = [
+  { id: 'fr-1', type: 'frame', name: 'Main Frame', x: 100, y: 100, width: 400, height: 300 },
+  { id: 'box-in', type: 'rectangle', x: 200, y: 200, width: 80, height: 40 },
+];
+assert.strictEqual(findContainingFrame(framedScene[1], framedScene)?.id, 'fr-1', '应自动识别包裹 box-in 的所属 Frame');
+const frameAlignedLeft = alignAndDistributeElements(framedScene, new Set(['box-in']), 'align-left', { referenceBounds: viewportRef, padding: 16 });
+assert.strictEqual(frameAlignedLeft[1].x, 116, '画框内图元靠左应对齐 Frame.x(100) + padding(16)');
+
+// 多选相对画布整体居中（保持组内相对位置不变）
+const multiCanvasCenter = alignAndDistributeElements(
+  [
+    { id: 'm1', type: 'rectangle', x: 10, y: 10, width: 100, height: 40 },
+    { id: 'm2', type: 'rectangle', x: 150, y: 10, width: 100, height: 40 },
+  ],
+  new Set(['m1', 'm2']),
+  'align-center-both',
+  { referenceBounds: viewportRef, targetMode: 'canvas', padding: 20 }
+);
+assert.strictEqual(multiCanvasCenter[1].x - multiCanvasCenter[0].x, 140, '多选相对画布对齐时应保持组内相对间距不变');
+assert.strictEqual(
+  (getElementBounds(multiCanvasCenter[0]).x + getElementBounds(multiCanvasCenter[1]).right) / 2,
+  500,
+  '多选组合整体水平中心应对齐画布中心 500'
+);
+
+// 锁定图元不应被对齐移动
+const lockedAligned = alignAndDistributeElements(
+  [{ id: 'lk-1', type: 'rectangle', x: 300, y: 200, width: 80, height: 40, locked: true }],
+  new Set(['lk-1']),
+  'align-left',
+  { referenceBounds: viewportRef }
+);
+assert.strictEqual(lockedAligned[0].x, 300, '锁定图元执行对齐时位置应保持不变');
+console.log('✅ 单选/多选各种图形位置对齐与画框基准测试通过');
+
+// 18. 测试图形空白填充 (fillStyle: 'none' & transparent & 纯白)
+console.log('--- 测试 18: 图形填充空白 (无填充) 支持 ---');
+assert.ok(PC_FILL_PALETTE.includes('transparent'), '背景填充色板应包含 transparent (空白/无填充)');
+assert.ok(PC_FILL_PALETTE.includes('#ffffff'), '背景填充色板应包含 #ffffff (纯白)');
+assert.strictEqual(
+  generateHachureFillPath(10, 10, 120, 60, 'none', 1, 42, 'rectangle'),
+  '',
+  'fillStyle=none 时不应生成任何斜线填充路径'
+);
+const blankSvgRes = await renderExcalidrawToSvgString({
+  isValid: true,
+  appState: { viewBackgroundColor: '#ffffff' },
+  files: null,
+  elements: [
+    {
+      id: 'blank-rect',
+      type: 'rectangle',
+      x: 20,
+      y: 20,
+      width: 120,
+      height: 60,
+      strokeColor: '#3b82f6',
+      backgroundColor: '#dbeafe',
+      fillStyle: 'none',
+      strokeWidth: 2,
+      roughness: 0,
+      opacity: 100,
+      seed: 12,
+    },
+  ],
+});
+assert.strictEqual(blankSvgRes.svgString.includes('fill="#dbeafe"'), false, 'fillStyle=none 时导出 SVG 不应渲染填充色');
+console.log('✅ 图形空白填充 (无填充) 测试通过');
+
+// 19. 测试独立字体颜色调整（独立文本、容器内联文字与画框标题）
+console.log('--- 测试 19: 独立字体颜色调整 ---');
+assert.ok(Array.isArray(PC_TEXT_PALETTE) && PC_TEXT_PALETTE.includes('#ffffff') && PC_TEXT_PALETTE.includes('#000000'), '字体颜色色板应包含常用深浅色');
+const textColorScene = [
+  { id: 'box-1', type: 'rectangle', x: 50, y: 50, width: 140, height: 70, strokeColor: '#3b82f6', backgroundColor: '#dbeafe' },
+  { id: 'bound-txt', type: 'text', containerId: 'box-1', text: 'Node A', x: 60, y: 70, width: 120, height: 24, strokeColor: '#1e293b' },
+  { id: 'free-txt', type: 'text', text: 'Title', x: 250, y: 50, width: 100, height: 24, strokeColor: '#1e293b' },
+  { id: 'fr-title', type: 'frame', name: 'Section 1', x: 0, y: 0, width: 400, height: 200, strokeColor: '#64748b' },
+];
+
+// 调整容器字体颜色不应改变容器边框描边色
+const afterContainerTextColor = applyStylePatchToElements(textColorScene, new Set(['box-1']), { textColor: '#dc2626' });
+assert.strictEqual(afterContainerTextColor.find(e => e.id === 'box-1').strokeColor, '#3b82f6', '修改字体颜色不应改变图形边框描边色');
+assert.strictEqual(afterContainerTextColor.find(e => e.id === 'box-1').textColor, '#dc2626', '图形应记录 textColor 供后续新增内联文字使用');
+assert.strictEqual(afterContainerTextColor.find(e => e.id === 'bound-txt').strokeColor, '#dc2626', '容器内联文字应实时更新为新的字体颜色');
+
+// 调整容器边框描边色不应覆盖内联文字的独立字体颜色
+const afterContainerStroke = applyStylePatchToElements(afterContainerTextColor, new Set(['box-1']), { strokeColor: '#059669' });
+assert.strictEqual(afterContainerStroke.find(e => e.id === 'box-1').strokeColor, '#059669', '容器边框色应更新为 #059669');
+assert.strictEqual(afterContainerStroke.find(e => e.id === 'bound-txt').strokeColor, '#dc2626', '修改边框色不应覆盖已设置的独立字体颜色');
+
+// 调整独立文本的字体颜色应写入标准 Excalidraw strokeColor 字段
+const afterFreeTextColor = applyStylePatchToElements(textColorScene, new Set(['free-txt']), { textColor: '#7c3aed' });
+assert.strictEqual(afterFreeTextColor.find(e => e.id === 'free-txt').strokeColor, '#7c3aed', '独立文本字体颜色应更新为 #7c3aed');
+
+// 调整 Frame 标题字体颜色并在 SVG 导出中生效
+const afterFrameTextColor = applyStylePatchToElements(textColorScene, new Set(['fr-title']), { textColor: '#d97706' });
+const frameSvg = await renderExcalidrawToSvgString({
+  isValid: true,
+  appState: { viewBackgroundColor: '#ffffff' },
+  files: null,
+  elements: afterFrameTextColor.filter(e => e.id === 'fr-title'),
+});
+assert.ok(frameSvg.svgString.includes('fill="#d97706"'), 'Frame 标题字体颜色应在导出 SVG 中生效');
+console.log('✅ 独立字体颜色调整测试通过');
+
+// 20. 测试文字垂直对齐（顶部/垂直居中/底部对齐）
+console.log('--- 测试 20: 文字垂直对齐（上/中/下） ---');
+const vAlignScene = [
+  { id: 'v-box', type: 'rectangle', x: 100, y: 100, width: 200, height: 120, strokeColor: '#3b82f6' },
+  { id: 'v-bound', type: 'text', containerId: 'v-box', text: 'Label', x: 110, y: 150, width: 180, height: 22, fontSize: 16, strokeColor: '#1e293b' },
+];
+const vTop = applyStylePatchToElements(vAlignScene, new Set(['v-box']), { verticalAlign: 'top' });
+const vMid = applyStylePatchToElements(vAlignScene, new Set(['v-box']), { verticalAlign: 'middle' });
+const vBot = applyStylePatchToElements(vAlignScene, new Set(['v-box']), { verticalAlign: 'bottom' });
+const yTop = vTop.find(e => e.id === 'v-bound').y;
+const yMid = vMid.find(e => e.id === 'v-bound').y;
+const yBot = vBot.find(e => e.id === 'v-bound').y;
+assert.strictEqual(vTop.find(e => e.id === 'v-bound').verticalAlign, 'top', '绑定文字 verticalAlign 应更新为 top');
+assert.ok(yTop < yMid && yMid < yBot, `绑定文字纵坐标应满足 顶部(${yTop}) < 居中(${yMid}) < 底部(${yBot})`);
+assert.strictEqual(yTop, 110, '顶部对齐应贴近容器上内边距 (100 + 10)');
+assert.strictEqual(yBot, 120 + 100 - 22 - 10, '底部对齐应贴近容器下内边距 (220 - 22 - 10)');
+
+// 独立文本框在高度大于文字高度时，导出 SVG 的 <text y="..."> 应随 top/middle/bottom 递增
+const extractTextY = (svgStr) => {
+  const m = svgStr.match(/<text[^>]*\sy="([^"]+)"/);
+  return m ? Number(m[1]) : NaN;
+};
+const standaloneTopSvg = await renderExcalidrawToSvgString({
+  isValid: true,
+  appState: { viewBackgroundColor: '#ffffff' },
+  files: null,
+  elements: [{ id: 'st-1', type: 'text', text: 'Solo', x: 10, y: 20, width: 120, height: 100, fontSize: 16, verticalAlign: 'top', strokeColor: '#1e293b' }],
+});
+const standaloneMidSvg = await renderExcalidrawToSvgString({
+  isValid: true,
+  appState: { viewBackgroundColor: '#ffffff' },
+  files: null,
+  elements: [{ id: 'st-2', type: 'text', text: 'Solo', x: 10, y: 20, width: 120, height: 100, fontSize: 16, verticalAlign: 'middle', strokeColor: '#1e293b' }],
+});
+const standaloneBotSvg = await renderExcalidrawToSvgString({
+  isValid: true,
+  appState: { viewBackgroundColor: '#ffffff' },
+  files: null,
+  elements: [{ id: 'st-3', type: 'text', text: 'Solo', x: 10, y: 20, width: 120, height: 100, fontSize: 16, verticalAlign: 'bottom', strokeColor: '#1e293b' }],
+});
+const svgYTop = extractTextY(standaloneTopSvg.svgString);
+const svgYMid = extractTextY(standaloneMidSvg.svgString);
+const svgYBot = extractTextY(standaloneBotSvg.svgString);
+assert.ok(svgYTop < svgYMid && svgYMid < svgYBot, `独立文本 SVG 纵坐标应满足 顶部(${svgYTop}) < 居中(${svgYMid}) < 底部(${svgYBot})`);
+console.log('✅ 文字垂直对齐（上/中/下）测试通过');
+
+console.log('🎉 Excalidraw 全部 20 组全能套件单元测试 100% 全部通过！\n');
+
 

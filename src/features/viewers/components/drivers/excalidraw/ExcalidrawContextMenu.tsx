@@ -17,8 +17,14 @@ import {
   ZoomOut,
   RotateCcw,
   Map as MapIcon,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
 } from 'lucide-react';
-import { getElementBounds, LayerOrderAction } from './excalidrawStudioEngine';
+import { AlignmentAction, getElementBounds, LayerOrderAction } from './excalidrawStudioEngine';
 
 export interface ExcalidrawContextMenuProps {
   isZh: boolean;
@@ -30,6 +36,7 @@ export interface ExcalidrawContextMenuProps {
   onCopy: () => void;
   onPaste: () => void;
   onDuplicate: () => void;
+  onAlign?: (action: AlignmentAction) => void;
   onLayerOrder: (action: LayerOrderAction) => void;
   onGroup: () => void;
   onUngroup: () => void;
@@ -50,6 +57,7 @@ export const ExcalidrawContextMenu: React.FC<ExcalidrawContextMenuProps> = ({
   onCopy,
   onPaste,
   onDuplicate,
+  onAlign,
   onLayerOrder,
   onGroup,
   onUngroup,
@@ -100,6 +108,41 @@ export const ExcalidrawContextMenu: React.FC<ExcalidrawContextMenuProps> = ({
             </span>
             <kbd className="text-[10px] font-mono opacity-60">Ctrl+D</kbd>
           </button>
+
+          {onAlign && (
+            <>
+              <div className="my-1 border-t" style={{ borderColor: 'var(--ov-border)' }} />
+              <div className="px-3 py-1 space-y-1">
+                <div className="text-[10px]" style={{ color: 'var(--ov-text-secondary)' }}>
+                  {isZh ? '位置对齐' : 'Align Position'}
+                </div>
+                <div className="grid grid-cols-7 gap-0.5">
+                  {[
+                    { id: 'align-left' as const, icon: AlignStartVertical, title: isZh ? '靠左' : 'Left' },
+                    { id: 'align-center' as const, icon: AlignCenterVertical, title: isZh ? '水平居中' : 'Center H' },
+                    { id: 'align-right' as const, icon: AlignEndVertical, title: isZh ? '靠右' : 'Right' },
+                    { id: 'align-top' as const, icon: AlignStartHorizontal, title: isZh ? '靠上' : 'Top' },
+                    { id: 'align-middle' as const, icon: AlignCenterHorizontal, title: isZh ? '垂直居中' : 'Center V' },
+                    { id: 'align-bottom' as const, icon: AlignEndHorizontal, title: isZh ? '靠下' : 'Bottom' },
+                    { id: 'align-center-both' as const, icon: Focus, title: isZh ? '水平垂直居中' : 'Center Both' },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => run(() => onAlign(item.id))}
+                        className="p-1 rounded hover:bg-[var(--ov-surface)] flex items-center justify-center transition cursor-pointer"
+                        title={item.title}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="my-1 border-t" style={{ borderColor: 'var(--ov-border)' }} />
 
@@ -342,7 +385,11 @@ export const ExcalidrawMinimap: React.FC<ExcalidrawMinimapProps> = ({
                   width={rw}
                   height={rh}
                   rx={1}
-                  fill={el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none'}
+                  fill={
+                    el.backgroundColor && el.backgroundColor !== 'transparent' && el.fillStyle !== 'none'
+                      ? el.backgroundColor
+                      : 'none'
+                  }
                   stroke={el.strokeColor || '#3b82f6'}
                   strokeWidth={1}
                   opacity={0.8}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   AlignStartVertical,
   AlignCenterVertical,
@@ -21,13 +21,19 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
   BookmarkPlus,
+  Focus,
 } from 'lucide-react';
 import {
   ExcalidrawDefaultStyle,
   PC_STROKE_PALETTE,
   PC_FILL_PALETTE,
+  PC_TEXT_PALETTE,
   AlignmentAction,
+  AlignmentTargetMode,
   LayerOrderAction,
   getElementBounds,
 } from './excalidrawStudioEngine';
@@ -35,6 +41,11 @@ import {
 export interface ExcalidrawRightInspectorProps {
   isZh: boolean;
   selectedElements: any[];
+  boundTextElement?: any | null;
+  totalElementCount?: number;
+  containingFrameName?: string | null;
+  alignTargetMode?: AlignmentTargetMode;
+  onAlignTargetModeChange?: (mode: AlignmentTargetMode) => void;
   defaultStyle: ExcalidrawDefaultStyle;
   onUpdateDefaultStyle: (patch: Partial<ExcalidrawDefaultStyle>) => void;
   onUpdateSelectedProps: (patch: Record<string, any>) => void;
@@ -53,6 +64,11 @@ export interface ExcalidrawRightInspectorProps {
 export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> = ({
   isZh,
   selectedElements,
+  boundTextElement = null,
+  totalElementCount = 0,
+  containingFrameName = null,
+  alignTargetMode = 'auto',
+  onAlignTargetModeChange,
   defaultStyle,
   onUpdateDefaultStyle,
   onUpdateSelectedProps,
@@ -74,13 +90,38 @@ export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> =
   const currentStroke = hasSelection ? (primary.strokeColor || defaultStyle.strokeColor) : defaultStyle.strokeColor;
   const currentFill = hasSelection ? (primary.backgroundColor || 'transparent') : defaultStyle.backgroundColor;
   const currentFillStyle = hasSelection ? (primary.fillStyle || 'hachure') : defaultStyle.fillStyle;
+  const isBlankFill = !currentFill || currentFill === 'transparent' || currentFill === 'none' || currentFillStyle === 'none';
+
+  const lastFillColorRef = useRef<string>('#dbeafe');
+  const lastFillStyleRef = useRef<'hachure' | 'cross-hatch' | 'solid'>('hachure');
+  if (currentFill && currentFill !== 'transparent' && currentFill !== 'none') {
+    lastFillColorRef.current = currentFill;
+  }
+  if (currentFillStyle === 'hachure' || currentFillStyle === 'cross-hatch' || currentFillStyle === 'solid') {
+    lastFillStyleRef.current = currentFillStyle;
+  }
+
   const currentStrokeWidth = hasSelection ? (primary.strokeWidth ?? 2) : defaultStyle.strokeWidth;
   const currentStrokeStyle = hasSelection ? (primary.strokeStyle || 'solid') : defaultStyle.strokeStyle;
   const currentRoughness = hasSelection ? (primary.roughness ?? 1) : defaultStyle.roughness;
   const currentRoundness = hasSelection ? Boolean(primary.roundness) : defaultStyle.roundness;
   const currentOpacity = hasSelection ? (primary.opacity ?? 100) : defaultStyle.opacity;
-  const currentFontSize = hasSelection ? (primary.fontSize || 16) : defaultStyle.fontSize;
-  const currentTextAlign = hasSelection ? (primary.textAlign || 'center') : defaultStyle.textAlign;
+  const currentTextColor = hasSelection
+    ? primary.type === 'text'
+      ? primary.strokeColor || defaultStyle.textColor
+      : boundTextElement?.strokeColor || primary.textColor || (primary.type === 'frame' ? primary.strokeColor : null) || defaultStyle.textColor
+    : defaultStyle.textColor;
+  const currentFontSize = hasSelection
+    ? boundTextElement?.fontSize || primary.fontSize || defaultStyle.fontSize
+    : defaultStyle.fontSize;
+  const currentTextAlign = hasSelection
+    ? boundTextElement?.textAlign || primary.textAlign || defaultStyle.textAlign
+    : defaultStyle.textAlign;
+  const currentVerticalAlign: 'top' | 'middle' | 'bottom' = hasSelection
+    ? boundTextElement?.verticalAlign ||
+      primary.verticalAlign ||
+      (primary.type === 'text' && !primary.containerId ? 'top' : defaultStyle.verticalAlign)
+    : defaultStyle.verticalAlign;
   const isLocked = hasSelection && selectedElements.every((el) => Boolean(el.locked));
   const hasGroup = hasSelection && selectedElements.some((el) => Array.isArray(el.groupIds) && el.groupIds.length > 0);
 
@@ -90,6 +131,37 @@ export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> =
     }
     onUpdateDefaultStyle(patch as Partial<ExcalidrawDefaultStyle>);
   };
+
+  const handleSelectFillColor = (color: string) => {
+    if (color === 'transparent') {
+      applyStylePatch({ backgroundColor: 'transparent', fillStyle: 'none' });
+      return;
+    }
+    lastFillColorRef.current = color;
+    const nextFillStyle = currentFillStyle === 'none' ? lastFillStyleRef.current : currentFillStyle;
+    applyStylePatch({ backgroundColor: color, fillStyle: nextFillStyle });
+  };
+
+  const handleSelectFillStyle = (styleId: 'none' | 'hachure' | 'cross-hatch' | 'solid') => {
+    if (styleId === 'none') {
+      applyStylePatch({ fillStyle: 'none', backgroundColor: 'transparent' });
+      return;
+    }
+    lastFillStyleRef.current = styleId;
+    const nextBg =
+      !currentFill || currentFill === 'transparent' || currentFill === 'none'
+        ? lastFillColorRef.current
+        : currentFill;
+    applyStylePatch({ fillStyle: styleId, backgroundColor: nextBg });
+  };
+
+  const effectiveSingleMode: 'frame' | 'canvas' | 'content' =
+    containingFrameName && alignTargetMode !== 'canvas' && alignTargetMode !== 'content'
+      ? 'frame'
+      : alignTargetMode === 'content' && totalElementCount >= 2
+      ? 'content'
+      : 'canvas';
+  const effectiveMultiMode: 'selection' | 'canvas' = alignTargetMode === 'canvas' ? 'canvas' : 'selection';
 
   return (
     <div
@@ -128,40 +200,186 @@ export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> =
       </div>
 
       <div className="p-3 space-y-4 text-xs">
-        {/* 1. 多选对齐与等距分布 (仅选中 >= 2 个图元时启用) */}
-        {selectedElements.length >= 2 && (
+        {/* 1. 图形位置对齐与等距分布 (单选/多选均可用：靠左/右/上/下/居中) */}
+        {hasSelection && (
           <div className="space-y-1.5">
-            <div style={{ color: 'var(--ov-text-secondary)' }} className="text-[11px] font-medium">
-              {isZh ? '多选对齐与等距分布' : 'Align & Distribute'}
+            <div className="flex items-center justify-between gap-1">
+              <span style={{ color: 'var(--ov-text-secondary)' }} className="text-[11px] font-medium">
+                {isZh ? '位置对齐' : 'Position & Align'}
+              </span>
+              {selectedElements.length >= 2 ? (
+                <div
+                  style={{
+                    backgroundColor: 'var(--ov-surface-header)',
+                    borderColor: 'var(--ov-border)',
+                  }}
+                  className="flex items-center p-0.5 rounded border text-[10px]"
+                >
+                  {(
+                    [
+                      { id: 'selection', labelZh: '选区', labelEn: 'Sel' },
+                      { id: 'canvas', labelZh: '画布', labelEn: 'Canvas' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onAlignTargetModeChange?.(opt.id)}
+                      style={{
+                        backgroundColor:
+                          effectiveMultiMode === opt.id ? 'color-mix(in srgb, var(--ov-accent) 20%, transparent)' : 'transparent',
+                        color: effectiveMultiMode === opt.id ? 'var(--ov-accent)' : 'var(--ov-text-secondary)',
+                      }}
+                      className="px-1.5 py-0.5 rounded transition cursor-pointer"
+                    >
+                      {isZh ? opt.labelZh : opt.labelEn}
+                    </button>
+                  ))}
+                </div>
+              ) : containingFrameName ? (
+                <div
+                  style={{
+                    backgroundColor: 'var(--ov-surface-header)',
+                    borderColor: 'var(--ov-border)',
+                  }}
+                  className="flex items-center p-0.5 rounded border text-[10px]"
+                >
+                  {(
+                    [
+                      { id: 'frame', labelZh: '画框', labelEn: 'Frame' },
+                      { id: 'canvas', labelZh: '画布', labelEn: 'Canvas' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onAlignTargetModeChange?.(opt.id)}
+                      style={{
+                        backgroundColor:
+                          effectiveSingleMode === opt.id ? 'color-mix(in srgb, var(--ov-accent) 20%, transparent)' : 'transparent',
+                        color: effectiveSingleMode === opt.id ? 'var(--ov-accent)' : 'var(--ov-text-secondary)',
+                      }}
+                      className="px-1.5 py-0.5 rounded transition cursor-pointer"
+                      title={opt.id === 'frame' ? containingFrameName : undefined}
+                    >
+                      {isZh ? opt.labelZh : opt.labelEn}
+                    </button>
+                  ))}
+                </div>
+              ) : totalElementCount >= 2 ? (
+                <div
+                  style={{
+                    backgroundColor: 'var(--ov-surface-header)',
+                    borderColor: 'var(--ov-border)',
+                  }}
+                  className="flex items-center p-0.5 rounded border text-[10px]"
+                >
+                  {(
+                    [
+                      { id: 'canvas', labelZh: '画布', labelEn: 'Canvas' },
+                      { id: 'content', labelZh: '全图', labelEn: 'All' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onAlignTargetModeChange?.(opt.id)}
+                      style={{
+                        backgroundColor:
+                          effectiveSingleMode === opt.id ? 'color-mix(in srgb, var(--ov-accent) 20%, transparent)' : 'transparent',
+                        color: effectiveSingleMode === opt.id ? 'var(--ov-accent)' : 'var(--ov-text-secondary)',
+                      }}
+                      className="px-1.5 py-0.5 rounded transition cursor-pointer"
+                    >
+                      {isZh ? opt.labelZh : opt.labelEn}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="text-[10px]" style={{ color: 'var(--ov-text-muted)' }}>
+                  {isZh ? '相对画布' : 'To Canvas'}
+                </span>
+              )}
             </div>
-            <div className="grid grid-cols-4 gap-1">
+
+            <div className="grid grid-cols-3 gap-1">
               {[
-                { id: 'align-left' as const, icon: AlignStartVertical, title: isZh ? '左对齐' : 'Align Left' },
-                { id: 'align-center' as const, icon: AlignCenterVertical, title: isZh ? '水平居中' : 'Align Center' },
-                { id: 'align-right' as const, icon: AlignEndVertical, title: isZh ? '右对齐' : 'Align Right' },
-                { id: 'distribute-horizontal' as const, icon: AlignHorizontalDistributeCenter, title: isZh ? '水平等距分布' : 'Distribute Horizontally' },
-                { id: 'align-top' as const, icon: AlignStartHorizontal, title: isZh ? '顶对齐' : 'Align Top' },
-                { id: 'align-middle' as const, icon: AlignCenterHorizontal, title: isZh ? '垂直居中' : 'Align Middle' },
-                { id: 'align-bottom' as const, icon: AlignEndHorizontal, title: isZh ? '底对齐' : 'Align Bottom' },
-                { id: 'distribute-vertical' as const, icon: AlignVerticalDistributeCenter, title: isZh ? '垂直等距分布' : 'Distribute Vertically' },
+                { id: 'align-left' as const, icon: AlignStartVertical, labelZh: '靠左', labelEn: 'Left' },
+                { id: 'align-center' as const, icon: AlignCenterVertical, labelZh: '水平居中', labelEn: 'Center H' },
+                { id: 'align-right' as const, icon: AlignEndVertical, labelZh: '靠右', labelEn: 'Right' },
+                { id: 'align-top' as const, icon: AlignStartHorizontal, labelZh: '靠上', labelEn: 'Top' },
+                { id: 'align-middle' as const, icon: AlignCenterHorizontal, labelZh: '垂直居中', labelEn: 'Center V' },
+                { id: 'align-bottom' as const, icon: AlignEndHorizontal, labelZh: '靠下', labelEn: 'Bottom' },
               ].map((btn) => {
                 const Icon = btn.icon;
                 return (
                   <button
                     key={btn.id}
                     type="button"
+                    disabled={isLocked}
                     onClick={() => onAlign(btn.id)}
                     style={{
                       backgroundColor: 'var(--ov-surface-header)',
                       borderColor: 'var(--ov-border)',
                     }}
-                    className="p-1.5 rounded border flex items-center justify-center hover:border-[var(--ov-accent)] transition cursor-pointer"
-                    title={btn.title}
+                    className="flex items-center justify-center gap-1 py-1.5 px-1 rounded border text-[11px] hover:border-[var(--ov-accent)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                    title={isZh ? btn.labelZh : btn.labelEn}
                   >
-                    <Icon className="w-3.5 h-3.5" />
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isZh ? btn.labelZh : btn.labelEn}</span>
                   </button>
                 );
               })}
+            </div>
+
+            <div className={`grid ${selectedElements.length >= 3 ? 'grid-cols-3' : 'grid-cols-1'} gap-1`}>
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => onAlign('align-center-both')}
+                style={{
+                  backgroundColor: 'var(--ov-surface-header)',
+                  borderColor: 'var(--ov-border)',
+                }}
+                className="flex items-center justify-center gap-1 py-1.5 px-1.5 rounded border text-[11px] hover:border-[var(--ov-accent)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                title={isZh ? '水平与垂直同时居中' : 'Center Horizontally & Vertically'}
+              >
+                <Focus className="w-3.5 h-3.5 shrink-0" />
+                <span>{selectedElements.length >= 3 ? (isZh ? '正中' : 'Center') : isZh ? '水平垂直居中' : 'Center Both'}</span>
+              </button>
+
+              {selectedElements.length >= 3 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() => onAlign('distribute-horizontal')}
+                    style={{
+                      backgroundColor: 'var(--ov-surface-header)',
+                      borderColor: 'var(--ov-border)',
+                    }}
+                    className="flex items-center justify-center gap-1 py-1.5 px-1 rounded border text-[11px] hover:border-[var(--ov-accent)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                    title={isZh ? '水平等距分布' : 'Distribute Horizontally'}
+                  >
+                    <AlignHorizontalDistributeCenter className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isZh ? '水平分布' : 'Dist H'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLocked}
+                    onClick={() => onAlign('distribute-vertical')}
+                    style={{
+                      backgroundColor: 'var(--ov-surface-header)',
+                      borderColor: 'var(--ov-border)',
+                    }}
+                    className="flex items-center justify-center gap-1 py-1.5 px-1 rounded border text-[11px] hover:border-[var(--ov-accent)] transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                    title={isZh ? '垂直等距分布' : 'Distribute Vertically'}
+                  >
+                    <AlignVerticalDistributeCenter className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isZh ? '垂直分布' : 'Dist V'}</span>
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -285,68 +503,93 @@ export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> =
               {isZh ? '背景填充' : 'Background Fill'}
             </span>
             <span className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--ov-text-muted)' }}>
-              {currentFill}
+              {isBlankFill ? (isZh ? '空白 (无填充)' : 'None') : currentFill}
             </span>
           </div>
           <div className="flex items-center flex-wrap gap-1.5">
-            {PC_FILL_PALETTE.map((color) => (
-              <button
-                key={color}
-                type="button"
-                onClick={() => applyStylePatch({ backgroundColor: color })}
-                style={{
-                  backgroundColor: color === 'transparent' ? 'var(--ov-bg)' : color,
-                  borderColor: currentFill === color ? 'var(--ov-accent)' : 'var(--ov-border)',
-                  transform: currentFill === color ? 'scale(1.12)' : 'scale(1)',
-                }}
-                className="w-5 h-5 rounded border-2 transition cursor-pointer relative overflow-hidden"
-                title={color === 'transparent' ? (isZh ? '无背景 (透明)' : 'Transparent') : color}
-              >
-                {color === 'transparent' && (
-                  <span className="absolute inset-0 flex items-center justify-center text-[9px] text-red-400 font-bold">
-                    /
-                  </span>
-                )}
-              </button>
-            ))}
+            {PC_FILL_PALETTE.map((color) => {
+              const isTransparentSwatch = color === 'transparent';
+              const isActiveSwatch = isTransparentSwatch ? isBlankFill : !isBlankFill && currentFill === color;
+              return (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => handleSelectFillColor(color)}
+                  style={{
+                    backgroundColor: isTransparentSwatch ? 'var(--ov-bg)' : color,
+                    backgroundImage: isTransparentSwatch
+                      ? 'linear-gradient(45deg, rgba(148,163,184,0.22) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.22) 75%), linear-gradient(45deg, rgba(148,163,184,0.22) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.22) 75%)'
+                      : undefined,
+                    backgroundSize: isTransparentSwatch ? '6px 6px' : undefined,
+                    backgroundPosition: isTransparentSwatch ? '0 0, 3px 3px' : undefined,
+                    borderColor: isActiveSwatch ? 'var(--ov-accent)' : 'var(--ov-border)',
+                    transform: isActiveSwatch ? 'scale(1.12)' : 'scale(1)',
+                  }}
+                  className="w-5 h-5 rounded border-2 transition cursor-pointer relative overflow-hidden"
+                  title={
+                    isTransparentSwatch
+                      ? isZh
+                        ? '空白 / 无填充 (透明)'
+                        : 'Blank / Transparent'
+                      : color === '#ffffff'
+                      ? isZh
+                        ? '纯白 (#ffffff)'
+                        : 'White (#ffffff)'
+                      : color
+                  }
+                >
+                  {isTransparentSwatch && (
+                    <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 20 20">
+                      <line x1="2" y1="18" x2="18" y2="2" stroke="#ef4444" strokeWidth="2" />
+                    </svg>
+                  )}
+                </button>
+              );
+            })}
             <input
               type="color"
               value={currentFill.startsWith('#') ? currentFill : '#dbeafe'}
-              onChange={(e) => applyStylePatch({ backgroundColor: e.target.value })}
+              onChange={(e) => handleSelectFillColor(e.target.value)}
               className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
               title={isZh ? '自定义填充色' : 'Custom Fill Color'}
             />
           </div>
         </div>
 
-        {/* 5. 填充纹理风格 (Hachure / Cross-Hatch / Solid) */}
+        {/* 5. 图形填充样式 (空白 / 斜线 / 网线 / 实心) */}
         <div className="space-y-1.5">
           <div style={{ color: 'var(--ov-text-secondary)' }} className="text-[11px] font-medium">
-            {isZh ? '手绘填充纹理' : 'Fill Style'}
+            {isZh ? '图形填充样式' : 'Fill Style'}
           </div>
-          <div className="grid grid-cols-3 gap-1">
-            {[
-              { id: 'hachure', labelZh: '斜线手绘', labelEn: 'Hachure' },
-              { id: 'cross-hatch', labelZh: '交叉网线', labelEn: 'Cross' },
-              { id: 'solid', labelZh: '实心纯色', labelEn: 'Solid' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => applyStylePatch({ fillStyle: item.id })}
-                style={{
-                  backgroundColor:
-                    currentFillStyle === item.id
+          <div className="grid grid-cols-4 gap-1">
+            {(
+              [
+                { id: 'none', labelZh: '空白', labelEn: 'Blank', titleZh: '空白 / 无填充 (透明)', titleEn: 'Blank / No Fill' },
+                { id: 'hachure', labelZh: '斜线', labelEn: 'Hachure', titleZh: '斜线手绘填充', titleEn: 'Hachure Fill' },
+                { id: 'cross-hatch', labelZh: '网线', labelEn: 'Cross', titleZh: '交叉网线填充', titleEn: 'Cross-Hatch Fill' },
+                { id: 'solid', labelZh: '实心', labelEn: 'Solid', titleZh: '实心纯色填充', titleEn: 'Solid Fill' },
+              ] as const
+            ).map((item) => {
+              const isActive = item.id === 'none' ? isBlankFill : !isBlankFill && currentFillStyle === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectFillStyle(item.id)}
+                  style={{
+                    backgroundColor: isActive
                       ? 'color-mix(in srgb, var(--ov-accent) 18%, transparent)'
                       : 'var(--ov-surface-header)',
-                  borderColor: currentFillStyle === item.id ? 'var(--ov-accent)' : 'var(--ov-border)',
-                  color: currentFillStyle === item.id ? 'var(--ov-accent)' : 'var(--ov-text)',
-                }}
-                className="py-1 px-1.5 rounded border text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {isZh ? item.labelZh : item.labelEn}
-              </button>
-            ))}
+                    borderColor: isActive ? 'var(--ov-accent)' : 'var(--ov-border)',
+                    color: isActive ? 'var(--ov-accent)' : 'var(--ov-text)',
+                  }}
+                  className="py-1 px-1 rounded border text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                  title={isZh ? item.titleZh : item.titleEn}
+                >
+                  {isZh ? item.labelZh : item.labelEn}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -452,13 +695,47 @@ export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> =
           </div>
         </div>
 
-        {/* 8. 文字字号与对齐方式 */}
-        <div className="space-y-1.5">
-          <div style={{ color: 'var(--ov-text-secondary)' }} className="text-[11px] font-medium">
-            {isZh ? '文本字号与对齐' : 'Typography & Align'}
+        {/* 8. 字体颜色、字号与对齐方式 */}
+        <div className="space-y-2">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span style={{ color: 'var(--ov-text-secondary)' }} className="text-[11px] font-medium">
+                {isZh ? '字体颜色' : 'Font Color'}
+              </span>
+              <span className="text-[10px] font-mono tabular-nums" style={{ color: 'var(--ov-text-muted)' }}>
+                {currentTextColor}
+              </span>
+            </div>
+            <div className="flex items-center flex-wrap gap-1.5">
+              {PC_TEXT_PALETTE.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => applyStylePatch({ textColor: color })}
+                  style={{
+                    backgroundColor: color,
+                    borderColor: currentTextColor === color ? 'var(--ov-accent)' : 'var(--ov-border)',
+                    transform: currentTextColor === color ? 'scale(1.12)' : 'scale(1)',
+                  }}
+                  className="w-5 h-5 rounded border-2 transition cursor-pointer"
+                  title={color === '#ffffff' ? (isZh ? '纯白 (#ffffff)' : 'White (#ffffff)') : color}
+                />
+              ))}
+              <input
+                type="color"
+                value={currentTextColor.startsWith('#') ? currentTextColor : '#1e293b'}
+                onChange={(e) => applyStylePatch({ textColor: e.target.value })}
+                className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
+                title={isZh ? '自定义字体颜色' : 'Custom Font Color'}
+              />
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <div className="grid grid-cols-4 gap-1 flex-1 font-mono tabular-nums">
+
+          <div className="space-y-1.5">
+            <div style={{ color: 'var(--ov-text-secondary)' }} className="text-[11px] font-medium">
+              {isZh ? '文本字号与对齐' : 'Typography & Align'}
+            </div>
+            <div className="grid grid-cols-4 gap-1 font-mono tabular-nums">
               {[
                 { size: 14, label: 'S' },
                 { size: 16, label: 'M' },
@@ -483,31 +760,75 @@ export const ExcalidrawRightInspector: React.FC<ExcalidrawRightInspectorProps> =
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-0.5">
-              {[
-                { align: 'left' as const, icon: AlignLeft },
-                { align: 'center' as const, icon: AlignCenter },
-                { align: 'right' as const, icon: AlignRight },
-              ].map((a) => {
-                const Icon = a.icon;
-                return (
-                  <button
-                    key={a.align}
-                    type="button"
-                    onClick={() => applyStylePatch({ textAlign: a.align })}
-                    style={{
-                      backgroundColor:
-                        currentTextAlign === a.align
-                          ? 'color-mix(in srgb, var(--ov-accent) 18%, transparent)'
-                          : 'var(--ov-surface-header)',
-                      borderColor: currentTextAlign === a.align ? 'var(--ov-accent)' : 'var(--ov-border)',
-                    }}
-                    className="p-1.5 rounded border transition cursor-pointer"
-                  >
-                    <Icon className="w-3 h-3" />
-                  </button>
-                );
-              })}
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="space-y-1">
+                <div style={{ color: 'var(--ov-text-muted)' }} className="text-[10px]">
+                  {isZh ? '水平对齐' : 'Horizontal'}
+                </div>
+                <div className="grid grid-cols-3 gap-0.5">
+                  {[
+                    { align: 'left' as const, icon: AlignLeft, labelZh: '左对齐', labelEn: 'Align Left' },
+                    { align: 'center' as const, icon: AlignCenter, labelZh: '水平居中', labelEn: 'Align Center' },
+                    { align: 'right' as const, icon: AlignRight, labelZh: '右对齐', labelEn: 'Align Right' },
+                  ].map((a) => {
+                    const Icon = a.icon;
+                    const active = currentTextAlign === a.align;
+                    return (
+                      <button
+                        key={a.align}
+                        type="button"
+                        onClick={() => applyStylePatch({ textAlign: a.align })}
+                        title={isZh ? a.labelZh : a.labelEn}
+                        aria-label={isZh ? a.labelZh : a.labelEn}
+                        style={{
+                          backgroundColor: active
+                            ? 'color-mix(in srgb, var(--ov-accent) 18%, transparent)'
+                            : 'var(--ov-surface-header)',
+                          borderColor: active ? 'var(--ov-accent)' : 'var(--ov-border)',
+                          color: active ? 'var(--ov-accent)' : 'var(--ov-text)',
+                        }}
+                        className="flex items-center justify-center py-1.5 rounded border transition cursor-pointer"
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div style={{ color: 'var(--ov-text-muted)' }} className="text-[10px]">
+                  {isZh ? '垂直对齐' : 'Vertical'}
+                </div>
+                <div className="grid grid-cols-3 gap-0.5">
+                  {[
+                    { align: 'top' as const, icon: AlignVerticalJustifyStart, labelZh: '顶部对齐', labelEn: 'Align Top' },
+                    { align: 'middle' as const, icon: AlignVerticalJustifyCenter, labelZh: '垂直居中', labelEn: 'Align Middle' },
+                    { align: 'bottom' as const, icon: AlignVerticalJustifyEnd, labelZh: '底部对齐', labelEn: 'Align Bottom' },
+                  ].map((v) => {
+                    const Icon = v.icon;
+                    const active = currentVerticalAlign === v.align;
+                    return (
+                      <button
+                        key={v.align}
+                        type="button"
+                        onClick={() => applyStylePatch({ verticalAlign: v.align })}
+                        title={isZh ? v.labelZh : v.labelEn}
+                        aria-label={isZh ? v.labelZh : v.labelEn}
+                        style={{
+                          backgroundColor: active
+                            ? 'color-mix(in srgb, var(--ov-accent) 18%, transparent)'
+                            : 'var(--ov-surface-header)',
+                          borderColor: active ? 'var(--ov-accent)' : 'var(--ov-border)',
+                          color: active ? 'var(--ov-accent)' : 'var(--ov-text)',
+                        }}
+                        className="flex items-center justify-center py-1.5 rounded border transition cursor-pointer"
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         </div>

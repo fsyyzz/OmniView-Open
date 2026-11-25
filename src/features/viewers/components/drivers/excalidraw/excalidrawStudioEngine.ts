@@ -55,7 +55,8 @@ export interface BoundingBox {
 export interface ExcalidrawDefaultStyle {
   strokeColor: string;
   backgroundColor: string;
-  fillStyle: 'hachure' | 'cross-hatch' | 'solid';
+  textColor: string;
+  fillStyle: 'none' | 'hachure' | 'cross-hatch' | 'solid';
   strokeWidth: number;
   strokeStyle: 'solid' | 'dashed' | 'dotted';
   roughness: number;
@@ -64,11 +65,13 @@ export interface ExcalidrawDefaultStyle {
   fontSize: number;
   fontFamily: number;
   textAlign: 'left' | 'center' | 'right';
+  verticalAlign: 'top' | 'middle' | 'bottom';
 }
 
 export const DEFAULT_EXCALIDRAW_STYLE: ExcalidrawDefaultStyle = {
   strokeColor: '#3b82f6',
   backgroundColor: '#dbeafe',
+  textColor: '#1e293b',
   fillStyle: 'hachure',
   strokeWidth: 2,
   strokeStyle: 'solid',
@@ -78,6 +81,7 @@ export const DEFAULT_EXCALIDRAW_STYLE: ExcalidrawDefaultStyle = {
   fontSize: 16,
   fontFamily: 1,
   textAlign: 'center',
+  verticalAlign: 'middle',
 };
 
 export const PC_STROKE_PALETTE = [
@@ -95,6 +99,7 @@ export const PC_STROKE_PALETTE = [
 
 export const PC_FILL_PALETTE = [
   'transparent',
+  '#ffffff',
   '#dbeafe',
   '#d1fae5',
   '#fef3c7',
@@ -104,6 +109,19 @@ export const PC_FILL_PALETTE = [
   '#fce7f3',
   '#f1f5f9',
   '#1e293b',
+];
+
+export const PC_TEXT_PALETTE = [
+  '#1e293b',
+  '#000000',
+  '#ffffff',
+  '#475569',
+  '#2563eb',
+  '#059669',
+  '#d97706',
+  '#dc2626',
+  '#7c3aed',
+  '#db2777',
 ];
 
 /**
@@ -253,7 +271,7 @@ export function generateHachureFillPath(
   seed: number,
   shapeType: 'rectangle' | 'diamond' | 'ellipse' = 'rectangle'
 ): string {
-  if (!fillStyle || fillStyle === 'solid' || fillStyle === 'transparent') return '';
+  if (!fillStyle || fillStyle === 'solid' || fillStyle === 'transparent' || fillStyle === 'none') return '';
   const rand = createSeededRandom(seed + 7919);
   const gap = 9;
   const lines: string[] = [];
@@ -653,12 +671,21 @@ export function syncBoundElementsAfterTransform(elements: any[]): any[] {
         const lineCount = String(el.text || '').split('\n').length;
         const textH = Math.max(22, lineCount * fontSize * 1.3);
         const textW = Math.max(40, cb.width - 20);
+        const vAlign: 'top' | 'middle' | 'bottom' = el.verticalAlign || container.verticalAlign || 'middle';
+        const padY = Math.min(10, Math.max(0, (cb.height - textH) / 2));
+        const nextY =
+          vAlign === 'top'
+            ? cb.y + padY
+            : vAlign === 'bottom'
+            ? cb.bottom - textH - padY
+            : cb.y + (cb.height - textH) / 2;
         return {
           ...el,
           x: cb.x + (cb.width - textW) / 2,
-          y: cb.y + (cb.height - textH) / 2,
+          y: nextY,
           width: textW,
           height: textH,
+          verticalAlign: vAlign,
         };
       }
     }
@@ -735,7 +762,7 @@ export function syncBoundElementsAfterTransform(elements: any[]): any[] {
 }
 
 /**
- * 8 向多选对齐与水平/垂直等距分布
+ * 单选 / 多选图元位置对齐与水平/垂直等距分布
  */
 export type AlignmentAction =
   | 'align-left'
@@ -744,25 +771,120 @@ export type AlignmentAction =
   | 'align-top'
   | 'align-middle'
   | 'align-bottom'
+  | 'align-center-both'
   | 'distribute-horizontal'
   | 'distribute-vertical';
+
+export type AlignmentTargetMode = 'auto' | 'selection' | 'canvas' | 'frame' | 'content';
+
+export interface AlignOptions {
+  /** 可选对齐参考包围盒（例如当前画布可见视口区域） */
+  referenceBounds?: BoundingBox | null;
+  /** 对齐基准模式：auto(默认：单选对齐画框/画布，多选对齐选区) | selection | canvas | frame | content */
+  targetMode?: AlignmentTargetMode;
+  /** 相对于画布/画框边缘时的内边距 (世界坐标) */
+  padding?: number;
+}
+
+/**
+ * 查找包裹指定图元的最小 Frame（优先匹配 frameId，其次匹配几何包含关系）
+ */
+export function findContainingFrame(el: any, elements: any[]): any | null {
+  if (!el || el.type === 'frame') return null;
+  const frames = elements.filter((item) => item && !item.isDeleted && !item.isHidden && item.type === 'frame' && item.id !== el.id);
+  if (frames.length === 0) return null;
+
+  if (el.frameId) {
+    const explicit = frames.find((f) => f.id === el.frameId);
+    if (explicit) return explicit;
+  }
+
+  const b = getElementBounds(el);
+  let bestFrame: any | null = null;
+  let bestArea = Infinity;
+  for (const frame of frames) {
+    const fb = getElementBounds(frame);
+    if (b.cx >= fb.x && b.cx <= fb.right && b.cy >= fb.y && b.cy <= fb.bottom) {
+      const area = fb.width * fb.height;
+      if (area < bestArea) {
+        bestArea = area;
+        bestFrame = frame;
+      }
+    }
+  }
+  return bestFrame;
+}
+
+function insetBoundingBox(box: BoundingBox, pad: number): BoundingBox {
+  const safePad = Math.max(0, pad);
+  const px = Math.min(safePad, Math.max(0, box.width / 2 - 4));
+  const py = Math.min(safePad, Math.max(0, box.height / 2 - 4));
+  const x = box.x + px;
+  const y = box.y + py;
+  const width = Math.max(8, box.width - px * 2);
+  const height = Math.max(8, box.height - py * 2);
+  return {
+    x,
+    y,
+    width,
+    height,
+    cx: x + width / 2,
+    cy: y + height / 2,
+    right: x + width,
+    bottom: y + height,
+  };
+}
+
+function getAllContentBounds(elements: any[]): BoundingBox | null {
+  const visibleIds = new Set(
+    elements
+      .filter((el) => el && !el.isDeleted && !el.isHidden && !(el.type === 'text' && el.containerId))
+      .map((el) => el.id)
+  );
+  return getSelectionBounds(elements, visibleIds);
+}
+
+function computeAlignDelta(source: BoundingBox, target: BoundingBox, action: AlignmentAction): { dx: number; dy: number } {
+  let dx = 0;
+  let dy = 0;
+  if (action === 'align-left') dx = target.x - source.x;
+  if (action === 'align-center') dx = target.cx - source.cx;
+  if (action === 'align-right') dx = target.right - source.right;
+  if (action === 'align-top') dy = target.y - source.y;
+  if (action === 'align-middle') dy = target.cy - source.cy;
+  if (action === 'align-bottom') dy = target.bottom - source.bottom;
+  if (action === 'align-center-both') {
+    dx = target.cx - source.cx;
+    dy = target.cy - source.cy;
+  }
+  return { dx, dy };
+}
 
 export function alignAndDistributeElements(
   elements: any[],
   selectedIds: Set<string>,
-  action: AlignmentAction
+  action: AlignmentAction,
+  options?: AlignOptions
 ): any[] {
   const selected = elements.filter(
-    (el) => el && !el.isDeleted && selectedIds.has(el.id) && !(el.type === 'text' && el.containerId)
+    (el) =>
+      el &&
+      !el.isDeleted &&
+      !el.isHidden &&
+      !el.locked &&
+      selectedIds.has(el.id) &&
+      !(el.type === 'text' && el.containerId)
   );
-  if (selected.length < 2) return elements;
+  if (selected.length === 0) return elements;
 
-  const union = getSelectionBounds(elements, selectedIds);
+  const movableIds = new Set(selected.map((el) => el.id));
+  const union = getSelectionBounds(elements, movableIds);
   if (!union) return elements;
 
   const deltaMap = new Map<string, { dx: number; dy: number }>();
 
-  if (action === 'distribute-horizontal' && selected.length >= 3) {
+  if (action === 'distribute-horizontal') {
+    if (selected.length < 3) return elements;
     const sorted = [...selected].sort((a, b) => getElementBounds(a).cx - getElementBounds(b).cx);
     const first = getElementBounds(sorted[0]).cx;
     const last = getElementBounds(sorted[sorted.length - 1]).cx;
@@ -771,7 +893,8 @@ export function alignAndDistributeElements(
       const b = getElementBounds(el);
       deltaMap.set(el.id, { dx: first + idx * step - b.cx, dy: 0 });
     });
-  } else if (action === 'distribute-vertical' && selected.length >= 3) {
+  } else if (action === 'distribute-vertical') {
+    if (selected.length < 3) return elements;
     const sorted = [...selected].sort((a, b) => getElementBounds(a).cy - getElementBounds(b).cy);
     const first = getElementBounds(sorted[0]).cy;
     const last = getElementBounds(sorted[sorted.length - 1]).cy;
@@ -781,23 +904,57 @@ export function alignAndDistributeElements(
       deltaMap.set(el.id, { dx: 0, dy: first + idx * step - b.cy });
     });
   } else {
-    selected.forEach((el) => {
-      const b = getElementBounds(el);
-      let dx = 0;
-      let dy = 0;
-      if (action === 'align-left') dx = union.x - b.x;
-      if (action === 'align-center') dx = union.cx - b.cx;
-      if (action === 'align-right') dx = union.right - b.right;
-      if (action === 'align-top') dy = union.y - b.y;
-      if (action === 'align-middle') dy = union.cy - b.cy;
-      if (action === 'align-bottom') dy = union.bottom - b.bottom;
-      deltaMap.set(el.id, { dx, dy });
-    });
+    const mode = options?.targetMode ?? 'auto';
+    const alignWithinSelection = selected.length >= 2 && (mode === 'auto' || mode === 'selection');
+
+    if (alignWithinSelection) {
+      selected.forEach((el) => {
+        const b = getElementBounds(el);
+        deltaMap.set(el.id, computeAlignDelta(b, union, action));
+      });
+    } else {
+      let targetBox: BoundingBox | null = null;
+
+      if (mode === 'frame' || (mode === 'auto' && selected.length === 1)) {
+        const frame = selected.length === 1 ? findContainingFrame(selected[0], elements) : null;
+        if (frame) {
+          targetBox = insetBoundingBox(getElementBounds(frame), options?.padding ?? 16);
+        }
+      }
+
+      if (!targetBox && mode === 'content') {
+        const contentBounds = getAllContentBounds(elements);
+        if (contentBounds && (contentBounds.width > union.width || contentBounds.height > union.height)) {
+          targetBox = contentBounds;
+        }
+      }
+
+      if (!targetBox) {
+        if (options?.referenceBounds) {
+          targetBox = insetBoundingBox(options.referenceBounds, options?.padding ?? 24);
+        } else {
+          const fallbackContent = getAllContentBounds(elements);
+          if (fallbackContent && elements.length > selected.length) {
+            targetBox = fallbackContent;
+          } else {
+            targetBox = insetBoundingBox(
+              { x: 0, y: 0, width: 800, height: 600, cx: 400, cy: 300, right: 800, bottom: 600 },
+              options?.padding ?? 24
+            );
+          }
+        }
+      }
+
+      const groupDelta = computeAlignDelta(union, targetBox, action);
+      selected.forEach((el) => {
+        deltaMap.set(el.id, groupDelta);
+      });
+    }
   }
 
   const moved = elements.map((el) => {
     const d = deltaMap.get(el.id);
-    if (!d) return el;
+    if (!d || (d.dx === 0 && d.dy === 0)) return el;
     return {
       ...el,
       x: (el.x || 0) + d.dx,
@@ -943,4 +1100,54 @@ export function ungroupSelectedElements(elements: any[], selectedIds: Set<string
       groupIds: [],
     };
   });
+}
+
+/**
+ * 批量应用样式补丁到选中图元（支持独立字体颜色 textColor 同步到独立文本、容器内联文字及画框标题）
+ */
+export function applyStylePatchToElements(
+  elements: any[],
+  selectedIds: Set<string>,
+  patch: Record<string, any>
+): any[] {
+  if (selectedIds.size === 0) return elements;
+  const next = elements.map((el) => {
+    if (!el || el.isDeleted) return el;
+
+    if (selectedIds.has(el.id)) {
+      if (el.type === 'text' && patch.textColor !== undefined) {
+        const { textColor, ...rest } = patch;
+        return {
+          ...el,
+          ...rest,
+          strokeColor: textColor,
+          version: (el.version || 1) + 1,
+        };
+      }
+      return {
+        ...el,
+        ...patch,
+        version: (el.version || 1) + 1,
+      };
+    }
+
+    if (el.type === 'text' && el.containerId && selectedIds.has(el.containerId)) {
+      const textPatch: Record<string, any> = {};
+      if (patch.textColor !== undefined) textPatch.strokeColor = patch.textColor;
+      if (patch.fontSize !== undefined) textPatch.fontSize = patch.fontSize;
+      if (patch.textAlign !== undefined) textPatch.textAlign = patch.textAlign;
+      if (patch.verticalAlign !== undefined) textPatch.verticalAlign = patch.verticalAlign;
+      if (Object.keys(textPatch).length > 0) {
+        return {
+          ...el,
+          ...textPatch,
+          version: (el.version || 1) + 1,
+        };
+      }
+    }
+
+    return el;
+  });
+
+  return syncBoundElementsAfterTransform(next);
 }
