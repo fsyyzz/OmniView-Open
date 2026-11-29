@@ -119,4 +119,204 @@ assert.match(
 );
 console.log('✅ 4. Word MSO 模板样式契约检查通过');
 
+// =========================================================================
+// 行为级单测: Word (.doc) 嵌入图片按文档宽度等比缩放（防止原始大尺寸溢出）
+// =========================================================================
+import { setupDomEnvironment, cleanupDomEnvironment } from './harness/dom-env.mjs';
+import { bundleAndLoadTsx } from './harness/module-loader.mjs';
+
+function makePngDataUrl(width, height) {
+  const buf = Buffer.alloc(24);
+  // PNG signature
+  buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  // IHDR chunk length & type
+  buf.writeUInt32BE(13, 8);
+  buf.write('IHDR', 12, 'ascii');
+  buf.writeUInt32BE(width, 16);
+  buf.writeUInt32BE(height, 20);
+  return `data:image/png;base64,${buf.toString('base64')}`;
+}
+
+function makeGifDataUrl(width, height) {
+  const buf = Buffer.alloc(10);
+  buf.write('GIF89a', 0, 'ascii');
+  buf.writeUInt16LE(width, 6);
+  buf.writeUInt16LE(height, 8);
+  return `data:image/gif;base64,${buf.toString('base64')}`;
+}
+
+function makeBmpDataUrl(width, height) {
+  const buf = Buffer.alloc(26);
+  buf.write('BM', 0, 'ascii');
+  buf.writeInt32LE(width, 18);
+  buf.writeInt32LE(height, 22);
+  return `data:image/bmp;base64,${buf.toString('base64')}`;
+}
+
+function makeJpegDataUrl(width, height) {
+  // SOI (FF D8) + APP0 (FF E0, len 4) + SOF0 (FF C0, len 11, precision 8, height, width)
+  const buf = Buffer.from([
+    0xff, 0xd8,
+    0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
+    0xff, 0xc0, 0x00, 0x0b, 0x08,
+    (height >> 8) & 0xff, height & 0xff,
+    (width >> 8) & 0xff, width & 0xff,
+    0x01, 0x01, 0x11, 0x00,
+  ]);
+  return `data:image/jpeg;base64,${buf.toString('base64')}`;
+}
+
+const exportMod = await bundleAndLoadTsx(`
+  export {
+    WORD_CONTENT_WIDTH_PT,
+    WORD_MAX_IMAGE_WIDTH_PX,
+    WORD_MAX_IMAGE_WIDTH_PT,
+    WORD_MAX_IMAGE_HEIGHT_PX,
+    WORD_MAX_IMAGE_HEIGHT_PT,
+    readDataUrlImageDimensions,
+    calculateWordImageDimensions,
+    buildWordDocumentHtml,
+  } from './src/features/viewers/lib/exportEngine.ts';
+`);
+
+console.log('\n--- 测试 5: 二进制 Base64 图片头尺寸解析 (PNG / GIF / BMP / JPEG) ---');
+assert.deepEqual(
+  exportMod.readDataUrlImageDimensions(makePngDataUrl(1920, 1080)),
+  { width: 1920, height: 1080 },
+  'PNG DataURL 文件头必须精确解析原始宽高'
+);
+assert.deepEqual(
+  exportMod.readDataUrlImageDimensions(makeGifDataUrl(800, 600)),
+  { width: 800, height: 600 },
+  'GIF DataURL 文件头必须精确解析原始宽高'
+);
+assert.deepEqual(
+  exportMod.readDataUrlImageDimensions(makeBmpDataUrl(1024, 768)),
+  { width: 1024, height: 768 },
+  'BMP DataURL 文件头必须精确解析原始宽高'
+);
+assert.deepEqual(
+  exportMod.readDataUrlImageDimensions(makeJpegDataUrl(1600, 900)),
+  { width: 1600, height: 900 },
+  'JPEG DataURL SOF0 段必须精确解析原始宽高'
+);
+console.log('✅ 5. 二进制 Base64 图片头尺寸解析通过');
+
+console.log('\n--- 测试 6: calculateWordImageDimensions 等比缩放与不越界契约 ---');
+assert.ok(
+  exportMod.WORD_MAX_IMAGE_WIDTH_PT < exportMod.WORD_CONTENT_WIDTH_PT,
+  '图片最大宽度 (pt) 必须严格小于 A4 文档正文可用宽度 (451.3pt)'
+);
+
+const wideFit = exportMod.calculateWordImageDimensions(1920, 1080);
+assert.equal(wideFit.scaled, true);
+assert.equal(wideFit.widthPx, 580);
+assert.equal(wideFit.heightPx, 326);
+assert.equal(wideFit.widthPt, 435);
+assert.equal(wideFit.heightPt, 244.5);
+
+const ultraWideFit = exportMod.calculateWordImageDimensions(2400, 600);
+assert.equal(ultraWideFit.scaled, true);
+assert.equal(ultraWideFit.widthPx, 580);
+assert.equal(ultraWideFit.heightPx, 145);
+
+const tallFit = exportMod.calculateWordImageDimensions(500, 2000);
+assert.equal(tallFit.scaled, true);
+assert.equal(tallFit.heightPx, 860);
+assert.equal(tallFit.widthPx, 215);
+
+const smallFit = exportMod.calculateWordImageDimensions(320, 180);
+assert.equal(smallFit.scaled, false, '小于文档宽度的图片不得被放大');
+assert.equal(smallFit.widthPx, 320);
+assert.equal(smallFit.heightPx, 180);
+assert.equal(smallFit.widthPt, 240);
+assert.equal(smallFit.heightPt, 135);
+
+const authorOversizeFit = exportMod.calculateWordImageDimensions(1920, 1080, {
+  preferredWidthPx: 1400,
+});
+assert.equal(authorOversizeFit.scaled, true);
+assert.equal(authorOversizeFit.widthPx, 580, '作者指定的超大 width 属性同样不能超过 doc 文档宽度');
+assert.equal(authorOversizeFit.heightPx, 326);
+
+const authorSmallerFit = exportMod.calculateWordImageDimensions(1920, 1080, {
+  preferredWidthPx: 300,
+});
+assert.equal(authorSmallerFit.scaled, false);
+assert.equal(authorSmallerFit.widthPx, 300);
+assert.equal(authorSmallerFit.heightPx, 169);
+console.log('✅ 6. calculateWordImageDimensions 等比缩放与不越界契约通过');
+
+console.log('\n--- 测试 7: buildWordDocumentHtml 端到端 DOM 导出宽度约束验证 ---');
+const { document } = setupDomEnvironment();
+try {
+  const container = document.createElement('div');
+  const bigPng = makePngDataUrl(1920, 1080);
+  const smallPng = makePngDataUrl(240, 120);
+
+  container.innerHTML = `
+    <h1>图片导出尺寸测试</h1>
+    <p><span class="ov-image-container"><img id="img-big" src="${bigPng}" alt="超宽大图" /></span></p>
+    <p><span class="ov-image-container"><img id="img-small" src="${smallPng}" alt="小图标" /></span></p>
+    <p><img id="img-attr-wide" src="${bigPng}" width="1600" height="900" alt="超大HTML属性图" /></p>
+    <p><span class="ov-image-container"><img id="img-mod-px" src="${bigPng}" style="max-width: 400px; width: 100%;" alt="指定400px" /></span></p>
+    <p><span class="ov-image-container"><img id="img-mod-pct" src="${bigPng}" style="max-width: 50%; width: 100%;" alt="指定50%" /></span></p>
+    <blockquote><p><img id="img-quote" src="${bigPng}" alt="引用块内大图" /></p></blockquote>
+    <table><tr><td><img id="img-table" src="${bigPng}" alt="表格单元格内大图" /></td><td>说明文字</td></tr></table>
+    <canvas id="canvas-chart" width="1600" height="800"></canvas>
+  `;
+
+  // Mock canvas toDataURL 返回 1600x800 PNG
+  const liveCanvas = container.querySelector('#canvas-chart');
+  liveCanvas.toDataURL = () => makePngDataUrl(1600, 800);
+  liveCanvas.getBoundingClientRect = () => ({ width: 1000, height: 500 });
+
+  const wordHtml = await exportMod.buildWordDocumentHtml('test-doc.md', container);
+
+  assert.doesNotMatch(
+    wordHtml,
+    /data-ov-word-processed/,
+    '导出的 Word HTML 不应残留内部 data-ov-word-processed 标记'
+  );
+
+  const parser = new window.DOMParser();
+  const parsedDoc = parser.parseFromString(wordHtml, 'text/html');
+
+  const checkImg = (selector, expectedW, expectedH, label) => {
+    const el = parsedDoc.querySelector(selector);
+    assert.ok(el, `${label}: 导出结果中应存在 ${selector}`);
+    const wAttr = Number(el.getAttribute('width'));
+    const hAttr = Number(el.getAttribute('height'));
+    assert.equal(wAttr, expectedW, `${label}: width 属性应为 ${expectedW}, 实际为 ${wAttr}`);
+    assert.equal(hAttr, expectedH, `${label}: height 属性应为 ${expectedH}, 实际为 ${hAttr}`);
+    assert.ok(wAttr <= exportMod.WORD_MAX_IMAGE_WIDTH_PX, `${label}: 宽度绝不能超过文档最大宽度`);
+    const styleStr = el.getAttribute('style') || '';
+    const expectedWPt = Number((expectedW * 0.75).toFixed(1));
+    const expectedHPt = Number((expectedH * 0.75).toFixed(1));
+    assert.match(styleStr, new RegExp(`width:\\s*${expectedWPt}pt`), `${label}: style 应包含 width: ${expectedWPt}pt`);
+    assert.match(styleStr, new RegExp(`height:\\s*${expectedHPt}pt`), `${label}: style 应包含 height: ${expectedHPt}pt`);
+    assert.doesNotMatch(styleStr, /height:\s*auto/i, `${label}: 已计算精确尺寸的图片不应残留 height: auto`);
+  };
+
+  checkImg('#img-big', 580, 326, '超宽大图(1920x1080)');
+  checkImg('#img-small', 240, 120, '小图(240x120不放大)');
+  checkImg('#img-attr-wide', 580, 326, '带超大width/height属性图片');
+  checkImg('#img-mod-px', 400, 225, 'Markdown |400 修饰符图片');
+  checkImg('#img-mod-pct', 290, 163, 'Markdown |50% 修饰符图片');
+  checkImg('#img-quote', 544, 306, '引用块内图片收缩至更窄容器');
+  checkImg('#img-table', 270, 152, '两列表格单元格内图片收缩至列宽');
+
+  // 验证 Canvas 转换后的图片也被限制在文档宽度内
+  const canvasImg = parsedDoc.querySelector('img[alt="Rendered Canvas Diagram"]');
+  assert.ok(canvasImg, 'Canvas 图表应转换为 <img>');
+  assert.equal(Number(canvasImg.getAttribute('width')), 580, '超宽 Canvas 转换图片宽度应缩放到 580px');
+  assert.equal(Number(canvasImg.getAttribute('height')), 290, '超宽 Canvas 转换图片高度应等比缩放到 290px');
+  assert.match(canvasImg.getAttribute('style') || '', /width:\s*435pt/);
+  assert.match(canvasImg.getAttribute('style') || '', /height:\s*217\.5pt/);
+
+  console.log('✅ 7. buildWordDocumentHtml 端到端 DOM 导出宽度约束验证通过');
+} finally {
+  cleanupDomEnvironment();
+}
+
 console.log('\n🎉 Word (.doc) 导出外链图形与内嵌位图光栅化单元测试全部顺利通过！');

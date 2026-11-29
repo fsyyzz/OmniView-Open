@@ -437,15 +437,527 @@ export function cleanInteractiveElements(root: HTMLElement): void {
   });
 }
 
+/** Word A4 纸张与排版区几何常量 (与 @page Section1 严格对齐: 595.3pt × 841.9pt, margin 72pt) */
+export const WORD_PAGE_WIDTH_PT = 595.3;
+export const WORD_PAGE_HEIGHT_PT = 841.9;
+export const WORD_PAGE_MARGIN_PT = 72.0;
+/** A4 可用正文区宽度 (595.3 - 72 * 2 = 451.3pt ≈ 601.7px @ 96 DPI) */
+export const WORD_CONTENT_WIDTH_PT = WORD_PAGE_WIDTH_PT - WORD_PAGE_MARGIN_PT * 2;
+/** A4 可用正文区高度 (841.9 - 72 * 2 = 697.9pt ≈ 930.5px @ 96 DPI) */
+export const WORD_CONTENT_HEIGHT_PT = WORD_PAGE_HEIGHT_PT - WORD_PAGE_MARGIN_PT * 2;
+/** 预留安全边距避免 Word / WPS / LibreOffice 舍入溢出 (435pt = 580px @ 96 DPI) */
+export const WORD_MAX_IMAGE_WIDTH_PT = 435;
+export const WORD_MAX_IMAGE_WIDTH_PX = 580;
+/** 单张图片最大高度上限，避免超高竖图被 Word 单页底部截断 (645pt = 860px @ 96 DPI) */
+export const WORD_MAX_IMAGE_HEIGHT_PT = 645;
+export const WORD_MAX_IMAGE_HEIGHT_PX = 860;
+
+export interface WordImageFitResult {
+  widthPx: number;
+  heightPx: number;
+  widthPt: number;
+  heightPt: number;
+  scaled: boolean;
+}
+
+export interface WordImageFitOptions {
+  maxWidthPx?: number;
+  maxHeightPx?: number;
+  preferredWidthPx?: number | null;
+  preferredHeightPx?: number | null;
+}
+
 /**
- * 导出为原生 Microsoft Word 兼容格式 (.doc)
- * 内置 Office MSO 专有命名空间与排版样式，自动将 Mermaid/Graphviz/PlantUML SVG 转换为高清内嵌图片
+ * 将 Base64 字符串解码为字节数组 (兼容浏览器 atob 与 Node Buffer)
  */
-export async function exportToWordDocument(documentTitle: string, container: HTMLElement): Promise<void> {
+function decodeBase64Bytes(base64: string, maxChars?: number): Uint8Array | null {
+  try {
+    const clean = base64.replace(/\s+/g, '');
+    const sliceLen = maxChars ? Math.min(clean.length, Math.ceil(maxChars / 4) * 4) : clean.length;
+    const chunk = clean.slice(0, sliceLen);
+    if (!chunk) return null;
+
+    if (typeof atob === 'function') {
+      const bin = atob(chunk);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return bytes;
+    }
+
+    if (typeof Buffer !== 'undefined') {
+      return new Uint8Array(Buffer.from(chunk, 'base64'));
+    }
+  } catch {
+    // ignore malformed base64
+  }
+  return null;
+}
+
+/**
+ * 同步从常见光栅图 Base64 DataURL 的二进制文件头解析原始像素宽高 (PNG / JPEG / GIF / BMP / WebP)
+ * 避免 Word 导出时因图片尚未完成异步解码而丢失尺寸，并保证高 DPI 导出下精确等比缩放
+ */
+export function readDataUrlImageDimensions(dataUrl: string): { width: number; height: number } | null {
+  if (!dataUrl || typeof dataUrl !== 'string') return null;
+  const match = dataUrl.match(/^data:image\/([a-z0-9.+-]+);base64,(.+)$/i);
+  if (!match) return null;
+
+  const subtype = match[1].toLowerCase();
+  const payload = match[2];
+
+  const isValidDims = (w: number, h: number) =>
+    Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 && w <= 65536 && h <= 65536;
+
+  // PNG: 8 字节签名 + IHDR (宽 @16..19, 高 @20..23, Big-Endian)
+  if (subtype === 'png') {
+    const bytes = decodeBase64Bytes(payload, 64);
+    if (
+      bytes &&
+      bytes.length >= 24 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    ) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const width = view.getUint32(16, false);
+      const height = view.getUint32(20, false);
+      return isValidDims(width, height) ? { width, height } : null;
+    }
+    return null;
+  }
+
+  // GIF: GIF87a / GIF89a (宽 @6..7, 高 @8..9, Little-Endian)
+  if (subtype === 'gif') {
+    const bytes = decodeBase64Bytes(payload, 32);
+    if (bytes && bytes.length >= 10 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const width = view.getUint16(6, true);
+      const height = view.getUint16(8, true);
+      return isValidDims(width, height) ? { width, height } : null;
+    }
+    return null;
+  }
+
+  // BMP: 'BM' (宽 @18..21, 高 @22..25, Little-Endian signed int32)
+  if (subtype === 'bmp' || subtype === 'x-ms-bmp') {
+    const bytes = decodeBase64Bytes(payload, 64);
+    if (bytes && bytes.length >= 26 && bytes[0] === 0x42 && bytes[1] === 0x4d) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const width = view.getInt32(18, true);
+      const height = Math.abs(view.getInt32(22, true));
+      return isValidDims(width, height) ? { width, height } : null;
+    }
+    return null;
+  }
+
+  // WebP: RIFF....WEBP (VP8 / VP8L / VP8X)
+  if (subtype === 'webp') {
+    const bytes = decodeBase64Bytes(payload, 64);
+    if (
+      bytes &&
+      bytes.length >= 30 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+      if (chunk === 'VP8X') {
+        const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+        const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+        return isValidDims(width, height) ? { width, height } : null;
+      }
+      if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+        const width = view.getUint16(26, true) & 0x3fff;
+        const height = view.getUint16(28, true) & 0x3fff;
+        return isValidDims(width, height) ? { width, height } : null;
+      }
+      if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+        const bits = view.getUint32(21, true);
+        const width = (bits & 0x3fff) + 1;
+        const height = ((bits >> 14) & 0x3fff) + 1;
+        return isValidDims(width, height) ? { width, height } : null;
+      }
+    }
+    return null;
+  }
+
+  // JPEG: 扫描段标记定位 SOF0..SOF15 (排除 DHT/DAC/JPG 扩展段)
+  if (subtype === 'jpeg' || subtype === 'jpg') {
+    const parseJpegBytes = (bytes: Uint8Array | null): { width: number; height: number } | null => {
+      if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let offset = 2;
+      while (offset + 4 < bytes.length) {
+        if (bytes[offset] !== 0xff) {
+          offset++;
+          continue;
+        }
+        while (offset < bytes.length && bytes[offset] === 0xff) {
+          offset++;
+        }
+        if (offset >= bytes.length) break;
+        const marker = bytes[offset++];
+        // 独立无负载标记 (RST0..RST7, SOI, EOI, TEM)
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+          continue;
+        }
+        if (offset + 2 > bytes.length) break;
+        const segLen = view.getUint16(offset, false);
+        if (segLen < 2) break;
+        const isSof =
+          marker >= 0xc0 &&
+          marker <= 0xcf &&
+          marker !== 0xc4 &&
+          marker !== 0xc8 &&
+          marker !== 0xcc;
+        if (isSof && offset + 7 <= bytes.length) {
+          const height = view.getUint16(offset + 3, false);
+          const width = view.getUint16(offset + 5, false);
+          return isValidDims(width, height) ? { width, height } : null;
+        }
+        offset += segLen;
+      }
+      return null;
+    };
+
+    // 先仅解码前 96KB (覆盖绝大多数带 EXIF 的 JPEG)，未命中再全量解码
+    const fast = parseJpegBytes(decodeBase64Bytes(payload, 131072));
+    if (fast) return fast;
+    if (payload.length > 131072) {
+      return parseJpegBytes(decodeBase64Bytes(payload));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 解析 CSS / HTML 长度值为标准 CSS 像素 (96 DPI)
+ */
+function parseCssLengthToPx(raw: string | null | undefined, referencePx?: number): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === 'auto' || trimmed === 'none' || trimmed === 'initial' || trimmed === 'inherit') {
+    return null;
+  }
+  const match = trimmed.match(/^([0-9]+(?:\.[0-9]+)?)(px|pt|in|cm|mm|%)?$/);
+  if (!match) return null;
+  const val = parseFloat(match[1]);
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const unit = match[2] || 'px';
+  switch (unit) {
+    case 'px':
+      return val;
+    case 'pt':
+      return (val * 96) / 72;
+    case 'in':
+      return val * 96;
+    case 'cm':
+      return (val * 96) / 2.54;
+    case 'mm':
+      return (val * 96) / 25.4;
+    case '%':
+      return referencePx && referencePx > 0 ? (val / 100) * referencePx : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * 根据图片所处的 Word 文档容器上下文 (正文、引用/Callout、列表、表格单元格) 计算可用最大像素边界
+ */
+function getWordImageContainerBounds(el: Element): { maxWidthPx: number; maxHeightPx: number } {
+  let maxWidthPx = WORD_MAX_IMAGE_WIDTH_PX;
+  const maxHeightPx = WORD_MAX_IMAGE_HEIGHT_PX;
+
+  const cell = el.closest?.('td, th') as HTMLElement | null;
+  if (cell) {
+    const table = cell.closest?.('table');
+    const firstRow = table?.querySelector?.('tr');
+    if (firstRow) {
+      const cells = Array.from(firstRow.children).filter(
+        (child) => child.tagName === 'TD' || child.tagName === 'TH'
+      );
+      const totalCols = cells.reduce((sum, c) => {
+        const span = parseInt(c.getAttribute('colspan') || '1', 10);
+        return sum + (Number.isFinite(span) && span > 0 ? span : 1);
+      }, 0);
+      if (totalCols > 1) {
+        const cellSpan = parseInt(cell.getAttribute('colspan') || '1', 10);
+        const effectiveSpan = Number.isFinite(cellSpan) && cellSpan > 0 ? Math.min(cellSpan, totalCols) : 1;
+        const perCol = Math.floor((WORD_MAX_IMAGE_WIDTH_PX - totalCols * 20) / totalCols);
+        maxWidthPx = Math.max(120, Math.min(WORD_MAX_IMAGE_WIDTH_PX, perCol * effectiveSpan));
+      }
+    }
+    return { maxWidthPx, maxHeightPx };
+  }
+
+  if (el.closest?.('blockquote, .ov-callout')) {
+    maxWidthPx -= 36;
+  }
+  if (el.closest?.('li')) {
+    maxWidthPx -= 28;
+  }
+
+  return {
+    maxWidthPx: Math.max(120, maxWidthPx),
+    maxHeightPx,
+  };
+}
+
+/**
+ * 在样式重置前提取作者在 Markdown / HTML 中声明的尺寸意图 (例如 ![alt|400](url), ![alt|60%](url), <img width="300">)
+ */
+function parseAuthorImageSizeHints(
+  img: HTMLImageElement,
+  containerMaxWidthPx: number,
+  containerMaxHeightPx: number
+): WordImageFitOptions {
+  const styleMaxW = parseCssLengthToPx(img.style?.maxWidth, containerMaxWidthPx);
+  const styleMaxH = parseCssLengthToPx(img.style?.maxHeight, containerMaxHeightPx);
+
+  const effectiveMaxWidthPx = styleMaxW
+    ? Math.min(containerMaxWidthPx, styleMaxW)
+    : containerMaxWidthPx;
+  const effectiveMaxHeightPx = styleMaxH
+    ? Math.min(containerMaxHeightPx, styleMaxH)
+    : containerMaxHeightPx;
+
+  const rawStyleW = (img.style?.width || '').trim().toLowerCase();
+  const rawStyleH = (img.style?.height || '').trim().toLowerCase();
+  const rawAttrW = img.getAttribute('width');
+  const rawAttrH = img.getAttribute('height');
+
+  // OmniView Markdown 修饰符 ![alt|480](url) / ![alt|60%](url) 会输出 "max-width: X; width: 100%;"
+  // 此时 width: 100% 仅作响应式容器约束，不代表将小图放大至整页宽度
+  const isResponsiveFullWidth = rawStyleW === '100%';
+
+  let preferredWidthPx: number | null = null;
+  if (!isResponsiveFullWidth) {
+    preferredWidthPx =
+      parseCssLengthToPx(rawStyleW, containerMaxWidthPx) ??
+      parseCssLengthToPx(rawAttrW, containerMaxWidthPx);
+  }
+
+  let preferredHeightPx: number | null = null;
+  if (rawStyleH !== '100%') {
+    preferredHeightPx =
+      parseCssLengthToPx(rawStyleH, containerMaxHeightPx) ??
+      parseCssLengthToPx(rawAttrH, containerMaxHeightPx);
+  }
+
+  return {
+    maxWidthPx: effectiveMaxWidthPx,
+    maxHeightPx: effectiveMaxHeightPx,
+    preferredWidthPx,
+    preferredHeightPx,
+  };
+}
+
+/**
+ * 计算图片在 Word A4 页面排版区内的等比适配尺寸：
+ * - 宽度严格不超过文档可用宽度 (默认 580px / 435pt)，高度不超过单页安全高度 (默认 860px / 645pt)
+ * - 保持原始纵横比，绝不拉伸变形
+ * - 小图保持原始尺寸，绝不无故放大模糊
+ */
+export function calculateWordImageDimensions(
+  naturalWidth: number,
+  naturalHeight: number,
+  options: WordImageFitOptions = {}
+): WordImageFitResult | null {
+  const maxW = Math.max(
+    40,
+    Math.min(options.maxWidthPx ?? WORD_MAX_IMAGE_WIDTH_PX, WORD_MAX_IMAGE_WIDTH_PX)
+  );
+  const maxH = Math.max(
+    40,
+    Math.min(options.maxHeightPx ?? WORD_MAX_IMAGE_HEIGHT_PX, WORD_MAX_IMAGE_HEIGHT_PX)
+  );
+
+  const hasNatural =
+    Number.isFinite(naturalWidth) &&
+    Number.isFinite(naturalHeight) &&
+    naturalWidth > 0 &&
+    naturalHeight > 0;
+
+  const prefW =
+    options.preferredWidthPx && Number.isFinite(options.preferredWidthPx) && options.preferredWidthPx > 0
+      ? options.preferredWidthPx
+      : null;
+  const prefH =
+    options.preferredHeightPx && Number.isFinite(options.preferredHeightPx) && options.preferredHeightPx > 0
+      ? options.preferredHeightPx
+      : null;
+
+  let targetW = 0;
+  let targetH = 0;
+
+  if (hasNatural) {
+    targetW = naturalWidth;
+    targetH = naturalHeight;
+    if (prefW && prefH) {
+      targetW = prefW;
+      targetH = prefH;
+    } else if (prefW) {
+      targetW = prefW;
+      targetH = (prefW * naturalHeight) / naturalWidth;
+    } else if (prefH) {
+      targetH = prefH;
+      targetW = (prefH * naturalWidth) / naturalHeight;
+    }
+  } else if (prefW && prefH) {
+    targetW = prefW;
+    targetH = prefH;
+  } else {
+    return null;
+  }
+
+  const scale = Math.min(1, maxW / targetW, maxH / targetH);
+  const widthPx = Math.max(1, Math.round(targetW * scale));
+  const heightPx = Math.max(1, Math.round(targetH * scale));
+  const widthPt = Number((widthPx * 0.75).toFixed(1));
+  const heightPt = Number((heightPx * 0.75).toFixed(1));
+
+  return {
+    widthPx,
+    heightPx,
+    widthPt,
+    heightPt,
+    scaled: scale < 1,
+  };
+}
+
+/**
+ * 浏览器环境异步探测图片自然像素尺寸兜底 (当二进制头解析与 liveImg 均未命中时调用)
+ */
+async function loadImageNaturalDimensions(src: string): Promise<{ width: number; height: number } | null> {
+  if (!src || typeof Image === 'undefined') return null;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (dims: { width: number; height: number } | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(dims);
+    };
+    const timer = typeof setTimeout === 'function' ? setTimeout(() => finish(null), 1500) : null;
+    try {
+      const probe = new Image();
+      probe.onload = () => {
+        if (timer) clearTimeout(timer);
+        if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+          finish({ width: probe.naturalWidth, height: probe.naturalHeight });
+        } else {
+          finish(null);
+        }
+      };
+      probe.onerror = () => {
+        if (timer) clearTimeout(timer);
+        finish(null);
+      };
+      probe.src = src;
+    } catch {
+      if (timer) clearTimeout(timer);
+      finish(null);
+    }
+  });
+}
+
+/**
+ * 读取 SVG 在导出前的逻辑显示尺寸 (避免高倍超采样光栅化后图片尺寸被放大至 1800px+)
+ */
+function measureSvgLogicalDimensions(
+  svgEl: SVGElement,
+  liveSvgEl?: SVGElement | null
+): { width: number; height: number } | null {
+  if (liveSvgEl && typeof liveSvgEl.getBoundingClientRect === 'function') {
+    try {
+      const rect = liveSvgEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return { width: rect.width, height: rect.height };
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const wAttr = parseCssLengthToPx(svgEl.getAttribute('width'));
+  const hAttr = parseCssLengthToPx(svgEl.getAttribute('height'));
+  if (wAttr && hAttr) {
+    return { width: wAttr, height: hAttr };
+  }
+
+  const vb = svgEl.getAttribute('viewBox');
+  if (vb) {
+    const parts = vb.trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      return { width: parts[2], height: parts[3] };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * 为 Word 导出的 <img> 元素写入跨端兼容的精确缩放尺寸:
+ * - 同时写入 HTML width/height 属性 (96 DPI px) 与内联 CSS width/height (pt)，
+ *   确保 Microsoft Word (Windows/macOS)、WPS Office 与 LibreOffice 均按文档可用宽度等比缩放，
+ *   彻底避免 Word 忽略 max-width: 100% 导致按原图尺寸撑爆页面宽度的问题。
+ */
+function applyWordImageSizing(
+  img: HTMLImageElement,
+  fit: WordImageFitResult | null,
+  fallbackMaxWidthPx: number
+): void {
+  img.removeAttribute('onerror');
+  img.removeAttribute('loading');
+  img.removeAttribute('decoding');
+  img.removeAttribute('srcset');
+  img.removeAttribute('sizes');
+  img.removeAttribute('crossorigin');
+  img.classList.remove('ov-img-broken');
+
+  img.style.display = 'block';
+  img.style.margin = '12pt auto';
+  img.style.border = 'none';
+  img.style.borderWidth = '0';
+
+  if (fit) {
+    img.setAttribute('width', String(fit.widthPx));
+    img.setAttribute('height', String(fit.heightPx));
+    img.style.width = `${fit.widthPt}pt`;
+    img.style.height = `${fit.heightPt}pt`;
+    img.style.maxWidth = '100%';
+    img.style.maxHeight = '';
+  } else {
+    const fallbackPt = Number(
+      (Math.min(Math.max(120, fallbackMaxWidthPx), WORD_MAX_IMAGE_WIDTH_PX) * 0.75).toFixed(1)
+    );
+    img.removeAttribute('width');
+    img.removeAttribute('height');
+    img.style.width = '';
+    img.style.maxWidth = `${fallbackPt}pt`;
+    img.style.height = 'auto';
+  }
+}
+
+/**
+ * 构建原生 Microsoft Word 兼容格式 (.doc) 完整 HTML 文档内容
+ * 内置 Office MSO 专有命名空间与 A4 排版样式，自动将 Canvas/SVG/外链图片转换为高清内嵌位图并按文档宽度等比缩放
+ */
+export async function buildWordDocumentHtml(documentTitle: string, container: HTMLElement): Promise<string> {
   const clone = container.cloneNode(true) as HTMLElement;
   cleanInteractiveElements(clone);
 
-  // 1. 将所有 Canvas 元素 (如 ECharts 图表、画布绘图等) 转换为高保真内嵌 Base64 PNG 图片
+  // 1. 将所有 Canvas 元素 (如 ECharts 图表、画布绘图等) 转换为高保真内嵌 Base64 PNG 图片并按文档宽度缩放
   const liveCanvases = Array.from(container.querySelectorAll('canvas'));
   const cloneCanvases = Array.from(clone.querySelectorAll('canvas'));
   cloneCanvases.forEach((c, idx) => {
@@ -454,13 +966,31 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
       if (liveC && liveC.width > 0 && liveC.height > 0) {
         const dataUrl = liveC.toDataURL('image/png');
         if (dataUrl && dataUrl.startsWith('data:image/png')) {
+          const bounds = getWordImageContainerBounds(c);
+          let logicalW = 0;
+          let logicalH = 0;
+          if (typeof liveC.getBoundingClientRect === 'function') {
+            try {
+              const rect = liveC.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) {
+                logicalW = rect.width;
+                logicalH = rect.height;
+              }
+            } catch {
+              // ignore
+            }
+          }
+          if (!logicalW || !logicalH) {
+            const dpr = typeof window !== 'undefined' && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+            logicalW = liveC.clientWidth || liveC.width / dpr;
+            logicalH = liveC.clientHeight || liveC.height / dpr;
+          }
+          const fit = calculateWordImageDimensions(logicalW, logicalH, bounds);
           const img = document.createElement('img');
           img.src = dataUrl;
           img.alt = 'Rendered Canvas Diagram';
-          img.style.maxWidth = '100%';
-          img.style.height = 'auto';
-          img.style.display = 'block';
-          img.style.margin = '12pt auto';
+          applyWordImageSizing(img, fit, bounds.maxWidthPx);
+          img.setAttribute('data-ov-word-processed', '1');
           c.parentNode?.replaceChild(img, c);
         }
       }
@@ -469,22 +999,26 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
     }
   });
 
-  // 2. 将所有 SVG (Mermaid, Graphviz, Svg, Markmap, DomainStory 等) 深度固化并转换为内嵌高清 PNG 图片
+  // 2. 将所有 SVG (Mermaid, Graphviz, Svg, Markmap, DomainStory 等) 深度固化并转换为内嵌高清 PNG 图片并按文档宽度缩放
   const liveSvgs = Array.from(container.querySelectorAll('svg'));
   const cloneSvgs = Array.from(clone.querySelectorAll('svg'));
   await Promise.all(
     cloneSvgs.map(async (svg, idx) => {
       try {
         const liveSvg = liveSvgs[idx] || svg;
+        const bounds = getWordImageContainerBounds(svg);
+        const logicalDims = measureSvgLogicalDimensions(svg, liveSvg);
         const pngBase64 = await convertSvgElementToPngBase64(svg, 2, liveSvg);
         if (pngBase64 && pngBase64.startsWith('data:image/')) {
+          const pngDims = readDataUrlImageDimensions(pngBase64);
+          const sourceW = logicalDims?.width || pngDims?.width || 0;
+          const sourceH = logicalDims?.height || pngDims?.height || 0;
+          const fit = calculateWordImageDimensions(sourceW, sourceH, bounds);
           const img = document.createElement('img');
           img.src = pngBase64;
           img.alt = svg.getAttribute('aria-label') || 'Exported Diagram';
-          img.style.maxWidth = '100%';
-          img.style.height = 'auto';
-          img.style.display = 'block';
-          img.style.margin = '12pt auto';
+          applyWordImageSizing(img, fit, bounds.maxWidthPx);
+          img.setAttribute('data-ov-word-processed', '1');
           svg.parentNode?.replaceChild(img, svg);
         }
       } catch (err) {
@@ -494,45 +1028,78 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
   );
 
   // 3. 将所有 <img> 图片（外链网络图片、PlantUML 架构图、Blob 本地缓存、相对路径、SVG DataURI）
-  // 深度光栅化并转为内嵌式 Base64 PNG/JPEG DataURI，彻底杜绝 Word/WPS 打开时断链红叉或无法显示的问题
+  // 深度光栅化并转为内嵌式 Base64 PNG/JPEG DataURI，同时按 Word 文档可用宽度等比缩放，彻底杜绝断链与宽度溢出
   const liveImgs = Array.from(container.querySelectorAll('img'));
-  const cloneImgs = Array.from(clone.querySelectorAll('img'));
+  const cloneImgs = Array.from(clone.querySelectorAll('img')).filter(
+    (img) => img.getAttribute('data-ov-word-processed') !== '1'
+  );
   await Promise.all(
     cloneImgs.map(async (img, idx) => {
       const src = img.getAttribute('src') || img.src || '';
       if (!src) return;
+
+      const bounds = getWordImageContainerBounds(img);
+      const authorHints = parseAuthorImageSizeHints(img, bounds.maxWidthPx, bounds.maxHeightPx);
 
       let liveImg = liveImgs[idx] || null;
       if (!liveImg || (liveImg.getAttribute('src') !== src && liveImg.src !== img.src)) {
         liveImg = liveImgs.find((li) => li.getAttribute('src') === src || li.src === img.src) || null;
       }
 
+      let finalSrc = src;
       try {
         const base64DataUrl = await convertImageSourceToBase64(src, liveImg);
         if (base64DataUrl && base64DataUrl.startsWith('data:image/')) {
           img.setAttribute('src', base64DataUrl);
           img.src = base64DataUrl;
+          finalSrc = base64DataUrl;
         }
       } catch (err) {
         console.warn('[Word Export] Failed to embed image to base64', src, err);
       }
 
-      // 规范化图片在 Word 排版中的样式，剥除断链 class、loading 属性与交互冗余
-      img.removeAttribute('onerror');
-      img.removeAttribute('loading');
-      img.removeAttribute('decoding');
-      img.removeAttribute('srcset');
-      img.removeAttribute('sizes');
-      img.removeAttribute('crossorigin');
-      img.classList.remove('ov-img-broken');
-      img.style.maxWidth = '100%';
-      img.style.height = 'auto';
-      img.style.display = 'block';
-      img.style.margin = '12pt auto';
-      img.style.border = 'none';
-      img.style.borderWidth = '0';
+      // 优先读取原图自然尺寸 (liveImg -> Base64 文件头解析 -> 异步解码 -> liveImg 布局兜底)
+      let naturalW = 0;
+      let naturalH = 0;
+      if (liveImg && liveImg.complete && liveImg.naturalWidth > 0 && liveImg.naturalHeight > 0) {
+        naturalW = liveImg.naturalWidth;
+        naturalH = liveImg.naturalHeight;
+      }
+      if (!naturalW || !naturalH) {
+        const headerDims = readDataUrlImageDimensions(finalSrc);
+        if (headerDims) {
+          naturalW = headerDims.width;
+          naturalH = headerDims.height;
+        }
+      }
+      if (!naturalW || !naturalH) {
+        const loadedDims = await loadImageNaturalDimensions(finalSrc);
+        if (loadedDims) {
+          naturalW = loadedDims.width;
+          naturalH = loadedDims.height;
+        }
+      }
+      if ((!naturalW || !naturalH) && liveImg && typeof liveImg.getBoundingClientRect === 'function') {
+        try {
+          const rect = liveImg.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            naturalW = rect.width;
+            naturalH = rect.height;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const fit = calculateWordImageDimensions(naturalW, naturalH, authorHints);
+      applyWordImageSizing(img, fit, authorHints.maxWidthPx ?? bounds.maxWidthPx);
     })
   );
+
+  // 清除内部处理标记，保持导出的 Word HTML 干净无冗余属性
+  clone.querySelectorAll('img[data-ov-word-processed]').forEach((img) => {
+    img.removeAttribute('data-ov-word-processed');
+  });
 
   // 4. 将代码块优化为 Word 专用底色表格与等宽字体
   clone.querySelectorAll('pre').forEach((pre) => {
@@ -575,7 +1142,7 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
 
   // 7. 组合 Microsoft Word 专有 MSO HTML 模板
   const safeTitle = (documentTitle || 'OmniView Document').replace(/[<>&"]/g, '');
-  const wordHtml = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html xmlns:o='urn:schemas-microsoft-com:office:office'
       xmlns:w='urn:schemas-microsoft-com:office:word'
       xmlns='http://www.w3.org/TR/REC-html40'>
@@ -593,8 +1160,8 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
   <![endif]-->
   <style>
     @page Section1 {
-      size: 595.3pt 841.9pt; /* A4 标准纸张尺寸 */
-      margin: 72.0pt 72.0pt 72.0pt 72.0pt;
+      size: ${WORD_PAGE_WIDTH_PT}pt ${WORD_PAGE_HEIGHT_PT}pt; /* A4 标准纸张尺寸 */
+      margin: ${WORD_PAGE_MARGIN_PT}.0pt ${WORD_PAGE_MARGIN_PT}.0pt ${WORD_PAGE_MARGIN_PT}.0pt ${WORD_PAGE_MARGIN_PT}.0pt;
       mso-header-margin: 35.4pt;
       mso-footer-margin: 35.4pt;
       mso-paper-source: 0;
@@ -644,10 +1211,17 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
       margin-bottom: 3pt;
     }
     img {
-      max-width: 100%;
-      height: auto;
+      max-width: ${WORD_MAX_IMAGE_WIDTH_PT}pt;
       display: block;
       margin: 12pt auto;
+    }
+    .ov-image-caption {
+      display: block;
+      text-align: center;
+      font-size: 9.5pt;
+      color: #64748b;
+      margin-top: 4pt;
+      margin-bottom: 10pt;
     }
     .katex {
       font-size: 1.1em;
@@ -684,7 +1258,14 @@ export async function exportToWordDocument(documentTitle: string, container: HTM
   </div>
 </body>
 </html>`;
+}
 
+/**
+ * 导出为原生 Microsoft Word 兼容格式 (.doc)
+ * 内置 Office MSO 专有命名空间与排版样式，自动将 Mermaid/Graphviz/PlantUML SVG 转换为高清内嵌图片
+ */
+export async function exportToWordDocument(documentTitle: string, container: HTMLElement): Promise<void> {
+  const wordHtml = await buildWordDocumentHtml(documentTitle, container);
   const blob = new Blob([wordHtml], { type: 'application/msword;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
