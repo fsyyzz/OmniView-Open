@@ -2,6 +2,21 @@ import { getPlantUmlSvgUrl } from '../../../shared/lib/plantuml';
 import { mermaidRenderCache, graphvizRenderCache } from '../lib/diagramCache';
 import { solidifySvgElement, solidifySvgString } from '../../../shared/lib/svgSolidifier';
 import katex from 'katex';
+import {
+  convertCodeBlocksToWordTables,
+  generateWordCodeTableHtml,
+  inlinePrismStyles,
+  balanceMultilineSpans,
+  preserveWordCodeSpaces,
+} from './wordCodeTableHelper';
+
+export {
+  convertCodeBlocksToWordTables,
+  generateWordCodeTableHtml,
+  inlinePrismStyles,
+  balanceMultilineSpans,
+  preserveWordCodeSpaces,
+};
 
 /**
  * 跨平台/富文本环境 (Word, WPS, 邮件, 富文本编辑器) Markdown 专用剪贴板序列化与清洗引擎
@@ -426,58 +441,7 @@ export function cleanAndFormatDomForWordSync(
   });
 }
 
-/**
- * 将克隆 DOM 树中的所有代码块 (.markdown-code-block 或局部选中的 .code-block-body) 转换为 Word 原生双列高保真代码表格
- */
-export function convertCodeBlocksToWordTables(cloneRoot: HTMLElement): void {
-  // 1. 查找所有完整的代码块容器
-  const codeBlocks = Array.from(cloneRoot.querySelectorAll('.markdown-code-block'));
 
-  // 2. 查找未被 .markdown-code-block 包裹的局部选中代码块主体 (例如跨行划选)
-  const codeBodies = Array.from(cloneRoot.querySelectorAll('.code-block-body')).filter((body) => {
-    return !body.closest?.('.markdown-code-block');
-  });
-
-  const targets = [...codeBlocks, ...codeBodies];
-
-  for (const target of targets) {
-    const codeEl = target.querySelector?.('pre.code-line-body code, pre code, code') as HTMLElement | null;
-    if (!codeEl) continue;
-
-    // 提取语言
-    let lang = target.getAttribute?.('data-lang') || '';
-    if (!lang && codeEl.className) {
-      const match = codeEl.className.match(/language-([^\s]+)/);
-      if (match) lang = match[1];
-    }
-    if (!lang) {
-      const headerSpan = target.querySelector?.('.code-block-header span');
-      if (headerSpan?.textContent) {
-        lang = headerSpan.textContent.trim().toLowerCase();
-      }
-    }
-
-    const code = codeEl.textContent || '';
-    const highlightedHtml = codeEl.innerHTML || escapeHtml(code);
-
-    const wordTableHtml = generateWordCodeTableHtml(code, highlightedHtml, lang);
-
-    // 在 DOM 环境下将代码块替换为原生 Word 表格
-    const doc = (typeof document !== 'undefined' ? document : (cloneRoot as any).ownerDocument) || (target as any).ownerDocument;
-    if (doc?.createElement && target.parentNode) {
-      const tempDiv = doc.createElement('div');
-      tempDiv.innerHTML = wordTableHtml;
-      const replacement = tempDiv.firstElementChild || tempDiv;
-      target.parentNode.replaceChild(replacement, target);
-    }
-  }
-
-  // 3. 彻底清除任何残留的独立行号槽 (防止任何极端选区下孤立行号漏入 Word)
-  const leftoverGutters = Array.from(cloneRoot.querySelectorAll('.code-line-gutter'));
-  for (const gutter of leftoverGutters) {
-    gutter.remove?.();
-  }
-}
 
 /**
  * 离屏未挂载/占位块智能解析与回填引擎
@@ -618,132 +582,6 @@ export async function cleanAndFormatDomForWord(
   options?: { isDarkTheme?: boolean }
 ): Promise<void> {
   cleanAndFormatDomForWordSync(cloneRoot, blocksMap, options);
-}
-
-/**
- * 为 Prism Token 标签注入行内样式，确保在 Word / WPS / 邮件等外部富文本软件中完整保留语法着色
- */
-export function inlinePrismStyles(html: string): string {
-  const tokenStyles: Record<string, string> = {
-    'comment': 'color: #6a737d; font-style: italic;',
-    'prolog': 'color: #6a737d; font-style: italic;',
-    'doctype': 'color: #6a737d; font-style: italic;',
-    'cdata': 'color: #6a737d; font-style: italic;',
-    'punctuation': 'color: #24292e;',
-    'namespace': 'color: #6f42c1;',
-    'property': 'color: #005cc5;',
-    'tag': 'color: #22863a;',
-    'boolean': 'color: #005cc5; font-weight: 600;',
-    'number': 'color: #005cc5;',
-    'constant': 'color: #005cc5;',
-    'symbol': 'color: #005cc5;',
-    'deleted': 'color: #b31d28; background-color: #ffeef0;',
-    'selector': 'color: #22863a;',
-    'attr-name': 'color: #6f42c1;',
-    'string': 'color: #032f62;',
-    'char': 'color: #032f62;',
-    'builtin': 'color: #005cc5;',
-    'inserted': 'color: #22863a; background-color: #f0fff4;',
-    'operator': 'color: #d73a49;',
-    'entity': 'color: #6f42c1;',
-    'url': 'color: #032f62;',
-    'variable': 'color: #e36209;',
-    'atrule': 'color: #d73a49;',
-    'attr-value': 'color: #032f62;',
-    'function': 'color: #6f42c1;',
-    'class-name': 'color: #6f42c1; font-weight: 600;',
-    'keyword': 'color: #d73a49; font-weight: 600;',
-    'regex': 'color: #032f62;',
-    'important': 'color: #d73a49; font-weight: bold;',
-  };
-
-  return html.replace(/<span\s+class="token\s+([^"]+)"([^>]*)>/g, (match, classes, rest) => {
-    if (rest.includes('style=')) return match;
-    const classList = classes.split(/\s+/);
-    let matchedStyle = '';
-    for (const cls of classList) {
-      if (tokenStyles[cls]) {
-        matchedStyle += tokenStyles[cls] + ' ';
-      }
-    }
-    if (matchedStyle) {
-      return `<span class="token ${classes}" style="${matchedStyle.trim()}"${rest}>`;
-    }
-    return match;
-  });
-}
-
-/**
- * 平衡分行后的 HTML 标签，保证多行注释或字符串在跨行拆分后每行都是合法的 HTML 结构
- */
-export function balanceMultilineSpans(rawLines: string[]): string[] {
-  const result: string[] = [];
-  const openSpanStack: string[] = [];
-
-  for (const line of rawLines) {
-    let currentLine = '';
-    for (const openTag of openSpanStack) {
-      currentLine += openTag;
-    }
-
-    const tagRegex = /<span\b[^>]*>|<\/span>/gi;
-    let match: RegExpExecArray | null;
-
-    while ((match = tagRegex.exec(line)) !== null) {
-      const tag = match[0];
-      if (tag.toLowerCase() === '</span>') {
-        if (openSpanStack.length > 0) {
-          openSpanStack.pop();
-        }
-      } else {
-        openSpanStack.push(tag);
-      }
-    }
-
-    currentLine += line;
-
-    for (let i = openSpanStack.length - 1; i >= 0; i--) {
-      currentLine += '</span>';
-    }
-
-    result.push(currentLine);
-  }
-
-  return result;
-}
-
-/**
- * 将代码和高亮 HTML 转换为 Word / WPS 原生支持的高保真 2 列排版表格 (左列行号，右列语法高亮代码)
- */
-export function generateWordCodeTableHtml(code: string, highlightedHtml: string, lang = ''): string {
-  const inlinedHtml = inlinePrismStyles(highlightedHtml);
-  const lines = code.split('\n');
-  const highlightedLines = balanceMultilineSpans(inlinedHtml.split('\n'));
-
-  let rowsHtml = '';
-  for (let i = 0; i < lines.length; i++) {
-    const lineNum = i + 1;
-    const lineHtml = highlightedLines[i] !== undefined && highlightedLines[i] !== '' ? highlightedLines[i] : escapeHtml(lines[i]);
-    const safeLineHtml = lineHtml === '' ? '&nbsp;' : lineHtml;
-
-    rowsHtml += `
-      <tr>
-        <td style="width: 38px; text-align: right; padding: 0 8px 0 0; color: #94a3b8; font-family: Consolas, Monaco, 'Courier New', monospace; font-size: 9.5pt; line-height: 1.5; border: none; user-select: none; vertical-align: top; white-space: nowrap;">${lineNum}</td>
-        <td style="padding: 0 0 0 8px; border: none; border-left: 1px solid #cbd5e1; font-family: Consolas, Monaco, 'Courier New', monospace; font-size: 9.5pt; line-height: 1.5; color: #0f172a; white-space: pre; word-break: normal; vertical-align: top;">${safeLineHtml}</td>
-      </tr>`;
-  }
-
-  const langLabel = lang ? `<div style="font-family: Calibri, 'Segoe UI', Arial, sans-serif; font-size: 8pt; font-weight: bold; color: #64748b; text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.5px;">${escapeHtml(lang.toUpperCase())}</div>` : '';
-
-  return `
-    <div data-word-code-table="true" style="margin: 14px 0;">
-      ${langLabel}
-      <table data-word-code-table="true" style="border-collapse: collapse; width: 100%; max-width: 100%; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 10px 14px; margin: 0;">
-        <tbody>
-          ${rowsHtml}
-        </tbody>
-      </table>
-    </div>`.trim();
 }
 
 function escapeHtml(str: string): string {

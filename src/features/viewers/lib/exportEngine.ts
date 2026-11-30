@@ -1,5 +1,6 @@
 import { solidifySvgElement } from '../../../shared/lib/svgSolidifier';
 import { convertSvgToDataUrl } from '../../../shared/lib/copyImageHelper';
+import { convertCodeBlocksToWordTables } from './wordCodeTableHelper';
 
 /**
  * OmniView 高保真文档导出引擎 (PDF 打印排版 / 原生 Word / 单文件便携 HTML)
@@ -1101,8 +1102,13 @@ export async function buildWordDocumentHtml(documentTitle: string, container: HT
     img.removeAttribute('data-ov-word-processed');
   });
 
-  // 4. 将代码块优化为 Word 专用底色表格与等宽字体
+  // 4. 将带行号的 Markdown 代码块 (.markdown-code-block / .code-block-body) 转换为 Word 原生 2 列逐行对齐表格
+  // 彻底解决 Word / WPS 不支持 CSS flex 导致行号槽 (.code-line-gutter) 与代码正文 (<pre>) 上下分离的问题
+  convertCodeBlocksToWordTables(clone);
+
+  // 4.1 其余未包含行号槽的孤立 <pre> 代码块优化为 Word 专用底色框与等宽字体
   clone.querySelectorAll('pre').forEach((pre) => {
+    if (pre.closest?.('[data-word-code-table]')) return;
     pre.style.backgroundColor = '#f8fafc';
     pre.style.border = '1pt solid #e2e8f0';
     pre.style.padding = '8pt 12pt';
@@ -1113,8 +1119,11 @@ export async function buildWordDocumentHtml(documentTitle: string, container: HT
     pre.style.wordBreak = 'break-word';
   });
 
-  // 5. 将表格设置兼容 Word 的边框属性
+  // 5. 将普通数据表格设置兼容 Word 的边框属性 (跳过 Word 专属双列代码表格，避免破坏逐行无格线排版)
   clone.querySelectorAll('table').forEach((tbl) => {
+    if (tbl.hasAttribute('data-word-code-table') || tbl.closest?.('[data-word-code-table]')) {
+      return;
+    }
     tbl.setAttribute('border', '1');
     tbl.setAttribute('cellspacing', '0');
     tbl.setAttribute('cellpadding', '6');

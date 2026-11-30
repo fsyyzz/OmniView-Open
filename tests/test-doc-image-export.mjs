@@ -315,6 +315,69 @@ try {
   assert.match(canvasImg.getAttribute('style') || '', /height:\s*217\.5pt/);
 
   console.log('✅ 7. buildWordDocumentHtml 端到端 DOM 导出宽度约束验证通过');
+
+  console.log('\n--- 测试 8: buildWordDocumentHtml 代码块行号与代码逐行对齐 (防上下分离) 验证 ---');
+  const codeContainer = document.createElement('div');
+  codeContainer.innerHTML = `
+    <div id="code-1" class="markdown-code-block" data-lang="typescript">
+      <div class="code-block-header"><span>typescript</span><button>复制</button></div>
+      <div class="code-block-body" data-lang="typescript">
+        <div class="code-line-gutter" aria-hidden="true">
+          <div class="code-line-number">1</div>
+          <div class="code-line-number">2</div>
+          <div class="code-line-number">3</div>
+        </div>
+        <pre class="code-line-body"><code class="language-typescript"><span class="token keyword">function</span> add(a: number, b: number) {
+    <span class="token keyword">return</span> a + b;
+}</code></pre>
+      </div>
+    </div>
+    <table id="data-table"><tr><th>Key</th><th>Val</th></tr><tr><td>A</td><td>1</td></tr></table>
+  `;
+
+  const codeWordHtml = await exportMod.buildWordDocumentHtml('code-test.md', codeContainer);
+  const codeDoc = parser.parseFromString(codeWordHtml, 'text/html');
+
+  assert.equal(
+    codeDoc.querySelectorAll('.code-line-gutter').length,
+    0,
+    '导出的 Word 文档中绝不能残留独立的 .code-line-gutter 行号块'
+  );
+  const codeTable = codeDoc.querySelector('table[data-word-code-table="true"]');
+  assert.ok(codeTable, '代码块必须转换为带 data-word-code-table="true" 的 Word 原生双列表格');
+  assert.equal(
+    codeTable.getAttribute('border'),
+    '0',
+    'Word 代码表格不得被普通数据表格循环强行覆盖为 border="1"'
+  );
+
+  const codeRows = Array.from(codeTable.querySelectorAll('tbody > tr'));
+  assert.equal(codeRows.length, 3, '3 行代码应精确生成 3 个逐行对齐的 <tr>');
+
+  // 第 1 行: 行号 1 与 function add(...) 在同一行 <tr> 中
+  const r0Cells = codeRows[0].querySelectorAll('td');
+  assert.equal(r0Cells.length, 2);
+  assert.equal(r0Cells[0].textContent.trim(), '1');
+  assert.ok(r0Cells[1].textContent.includes('function add(a: number, b: number)'), '第 1 行代码内容应与行号 1 同行');
+  assert.match(r0Cells[1].innerHTML, /style="color:\s*#d73a49/, '代码语法高亮颜色应被内联保留');
+
+  // 第 2 行: 行号 2 与缩进的 return a + b; 在同一行 <tr> 中，且前导缩进保留为 &nbsp;
+  const r1Cells = codeRows[1].querySelectorAll('td');
+  assert.equal(r1Cells[0].textContent.trim(), '2');
+  assert.ok(r1Cells[1].innerHTML.includes('&nbsp;&nbsp;&nbsp;&nbsp;'), '前导 4 空格缩进必须转为 &nbsp; 防止 Word 折叠');
+  assert.ok(r1Cells[1].textContent.includes('return a + b;'));
+
+  // 第 3 行: 行号 3 与 } 在同一行 <tr> 中
+  const r2Cells = codeRows[2].querySelectorAll('td');
+  assert.equal(r2Cells[0].textContent.trim(), '3');
+  assert.equal(r2Cells[1].textContent.trim(), '}');
+
+  // 普通数据表格仍应正常保留 border="1"
+  const dataTable = codeDoc.querySelector('#data-table');
+  assert.ok(dataTable, '普通数据表格应被完整保留');
+  assert.equal(dataTable.getAttribute('border'), '1', '普通数据表格仍应设置 border="1"');
+
+  console.log('✅ 8. buildWordDocumentHtml 代码块行号与代码逐行对齐验证通过');
 } finally {
   cleanupDomEnvironment();
 }
