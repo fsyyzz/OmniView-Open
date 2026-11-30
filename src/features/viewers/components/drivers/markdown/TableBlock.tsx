@@ -25,21 +25,27 @@ import {
   RotateCcw,
   PanelTopClose,
   Mail,
+  Plus,
 } from 'lucide-react';
 import {
   compareCellValues,
   formatRichCellContent,
   tableToCsv,
-  tableToTsv,
   tableToMarkdown,
   copyTableToRichClipboard,
   detectChartableColumns,
   parseNumericValue,
   calculateColStats,
   copyColumnToClipboard,
-  tableColumnToText,
-  tableColumnToEmailHtml,
-  tableColumnToMarkdown,
+  insertTableRow,
+  insertTableColumn,
+  deleteTableRow,
+  deleteTableColumn,
+  updateTableCell,
+  updateTableHeaderCell,
+  shiftColWidthsAfterInsert,
+  shiftColWidthsAfterDelete,
+  TableAlignment,
 } from './tableUtils';
 import { TableChart } from './TableChart';
 import { TableLightboxModal } from './TableLightboxModal';
@@ -117,18 +123,40 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
   const [copyToast, setCopyToast] = useState<string | null>(null);
   const [quickCopiedColIdx, setQuickCopiedColIdx] = useState<number | null>(null);
 
-  // 单元格在线编辑状态 (双击单元格开启编辑)
-  const [editedMatrix, setEditedMatrix] = useState<string[][] | null>(null);
+  // 单元格与表头在线编辑状态
+  const [editedTable, setEditedTable] = useState<{
+    headers: string[];
+    rows: string[][];
+    aligns: TableAlignment[];
+  } | null>(null);
   const [editingCell, setEditingCell] = useState<{ rowIdx: number; colIdx: number } | null>(null);
   const [editValue, setEditValue] = useState<string>('');
+  const [editingHeaderCol, setEditingHeaderCol] = useState<number | null>(null);
+  const [headerEditValue, setHeaderEditValue] = useState<string>('');
 
-  // 提取纯文本表头与矩阵数据
-  const headerTexts = useMemo(() => header.map(h => h.text || ''), [header]);
-  const rawMatrix = useMemo(
+  // 提取纯文本表头、矩阵数据与对齐方式
+  const propHeaderTexts = useMemo(() => header.map(h => h.text || ''), [header]);
+  const propRawMatrix = useMemo(
     () => rows.map(r => r.cells.map(c => c.text || '')),
     [rows]
   );
-  const currentMatrix = editedMatrix || rawMatrix;
+  const propAligns = useMemo<TableAlignment[]>(
+    () => header.map((h, i) => align?.[i] ?? h.align ?? null),
+    [align, header]
+  );
+
+  const headerTexts = editedTable ? editedTable.headers : propHeaderTexts;
+  const currentMatrix = editedTable ? editedTable.rows : propRawMatrix;
+  const effectiveAlign = editedTable ? editedTable.aligns : propAligns;
+  const displayHeaders = useMemo(
+    () =>
+      headerTexts.map((text, idx) => ({
+        text,
+        align: effectiveAlign[idx] ?? null,
+      })),
+    [headerTexts, effectiveAlign]
+  );
+  const isEditable = Boolean(onUpdateTableMarkdown);
 
   // 探测图表支持能力
   const chartableInfo = useMemo(() => {
@@ -151,33 +179,49 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
     });
   }, [headerTexts, currentMatrix]);
 
-  // 当外部块级专注编辑器修改了表格源码时，同步重置内部缓存矩阵
+  // 当外部块级专注编辑器或源码同步修改了表格源码时，同步重置内部缓存快照
   useEffect(() => {
-    setEditedMatrix(null);
+    setEditedTable(null);
   }, [rawMarkdown]);
+
+  // 统一提交表格结构或单元格变更并持久化回写 Markdown 源码
+  const commitTableMutation = useCallback(
+    (result: { headers: string[]; rows: string[][]; aligns: TableAlignment[] }) => {
+      setEditedTable({
+        headers: result.headers,
+        rows: result.rows,
+        aligns: result.aligns,
+      });
+      if (onUpdateTableMarkdown) {
+        const nextMd = tableToMarkdown(result.headers, result.rows, result.aligns);
+        if (nextMd) {
+          onUpdateTableMarkdown(nextMd);
+        }
+      }
+    },
+    [onUpdateTableMarkdown]
+  );
 
   // 保存单元格内联编辑并持久化回写 Markdown 源码
   const handleSaveCellEdit = (originalRowIdx: number, colIdx: number, val: string) => {
-    const baseMatrix = editedMatrix || rawMatrix;
-    if (baseMatrix[originalRowIdx]?.[colIdx] === val) {
+    if (currentMatrix[originalRowIdx]?.[colIdx] === val) {
       setEditingCell(null);
       return;
     }
-    const next = baseMatrix.map((r, rIdx) => {
-      if (rIdx !== originalRowIdx) return [...r];
-      const nextRow = [...r];
-      nextRow[colIdx] = val;
-      return nextRow;
-    });
-    setEditedMatrix(next);
+    const next = updateTableCell(headerTexts, currentMatrix, originalRowIdx, colIdx, val, effectiveAlign);
     setEditingCell(null);
-    if (onUpdateTableMarkdown) {
-      const effectiveAlign = align || header.map(h => h.align ?? null);
-      const nextMd = tableToMarkdown(headerTexts, next, effectiveAlign);
-      if (nextMd) {
-        onUpdateTableMarkdown(nextMd);
-      }
+    commitTableMutation(next);
+  };
+
+  // 保存表头列名内联编辑并持久化回写 Markdown 源码
+  const handleSaveHeaderEdit = (colIdx: number, val: string) => {
+    if (headerTexts[colIdx] === val) {
+      setEditingHeaderCol(null);
+      return;
     }
+    const next = updateTableHeaderCell(headerTexts, currentMatrix, colIdx, val, effectiveAlign);
+    setEditingHeaderCol(null);
+    commitTableMutation(next);
   };
 
   // 2. 检索与排序复合处理流水线
@@ -224,7 +268,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
   const handleCopyRich = async () => {
     try {
       const currentRows = processedRows.map(r => r.cells);
-      const res = await copyTableToRichClipboard(headerTexts, currentRows, align);
+      const res = await copyTableToRichClipboard(headerTexts, currentRows, effectiveAlign);
       if (res.success) {
         setCopiedType('rich');
         setTimeout(() => setCopiedType(null), 2000);
@@ -239,7 +283,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
   const handleCopyMarkdown = async () => {
     try {
       const currentRows = processedRows.map(r => r.cells);
-      const md = tableToMarkdown(headerTexts, currentRows, align);
+      const md = tableToMarkdown(headerTexts, currentRows, effectiveAlign);
       await navigator.clipboard.writeText(md || rawMarkdown);
       setCopiedType('md');
       setTimeout(() => setCopiedType(null), 2000);
@@ -283,10 +327,99 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
     }, 2500);
   }, []);
 
+  // 行列结构编辑处理 (在指定行/列插入或删除行列)
+  const handleInsertRow = useCallback(
+    (targetRowIdx: number, position: 'above' | 'below', focusColIdx = 0) => {
+      const res = insertTableRow(
+        headerTexts,
+        currentMatrix,
+        targetRowIdx,
+        position,
+        effectiveAlign
+      );
+      if (searchQuery.trim().length > 0) setSearchQuery('');
+      if (sortCol !== null) {
+        setSortCol(null);
+        setSortDir(null);
+      }
+      commitTableMutation(res);
+      const insertedRow = res.insertedIndex ?? 0;
+      const safeCol = Math.max(0, Math.min(focusColIdx, Math.max(0, res.headers.length - 1)));
+      setEditingHeaderCol(null);
+      setEditingCell({ rowIdx: insertedRow, colIdx: safeCol });
+      setEditValue('');
+      showToast(t('tableRowInsertedToast', locale).replace('{row}', String(insertedRow + 1)));
+    },
+    [headerTexts, currentMatrix, effectiveAlign, searchQuery, sortCol, commitTableMutation, locale, showToast]
+  );
+
+  const handleInsertColumn = useCallback(
+    (
+      targetColIdx: number,
+      position: 'left' | 'right',
+      focusTarget?: { isHeader?: boolean; rowIdx?: number }
+    ) => {
+      const defaultHeader = `${t('tableNewColDefault', locale)} ${headerTexts.length + 1}`;
+      const res = insertTableColumn(
+        headerTexts,
+        currentMatrix,
+        effectiveAlign,
+        targetColIdx,
+        position,
+        defaultHeader
+      );
+      const insertedCol = res.insertedIndex ?? 0;
+      setColWidths(prev => shiftColWidthsAfterInsert(prev, insertedCol));
+      setSortCol(prev => (prev !== null && prev >= insertedCol ? prev + 1 : prev));
+      commitTableMutation(res);
+
+      if (focusTarget?.isHeader || focusTarget?.rowIdx === undefined) {
+        setEditingCell(null);
+        setEditingHeaderCol(insertedCol);
+        setHeaderEditValue(defaultHeader);
+      } else {
+        setEditingHeaderCol(null);
+        setEditingCell({ rowIdx: focusTarget.rowIdx, colIdx: insertedCol });
+        setEditValue('');
+      }
+      showToast(t('tableColInsertedToast', locale).replace('{col}', String(insertedCol + 1)));
+    },
+    [headerTexts, currentMatrix, effectiveAlign, commitTableMutation, locale, showToast]
+  );
+
+  const handleDeleteRow = useCallback(
+    (targetRowIdx: number) => {
+      const res = deleteTableRow(headerTexts, currentMatrix, targetRowIdx, effectiveAlign);
+      setEditingCell(null);
+      commitTableMutation(res);
+      showToast(t('tableRowDeletedToast', locale).replace('{row}', String(targetRowIdx + 1)));
+    },
+    [headerTexts, currentMatrix, effectiveAlign, commitTableMutation, locale, showToast]
+  );
+
+  const handleDeleteColumn = useCallback(
+    (targetColIdx: number) => {
+      if (headerTexts.length <= 1) return;
+      const res = deleteTableColumn(headerTexts, currentMatrix, effectiveAlign, targetColIdx);
+      setColWidths(prev => shiftColWidthsAfterDelete(prev, targetColIdx));
+      if (sortCol === targetColIdx) {
+        setSortCol(null);
+        setSortDir(null);
+      } else if (sortCol !== null && sortCol > targetColIdx) {
+        setSortCol(sortCol - 1);
+      }
+      setEditingCell(null);
+      setEditingHeaderCol(null);
+      commitTableMutation(res);
+      showToast(t('tableColDeletedToast', locale).replace('{col}', String(targetColIdx + 1)));
+    },
+    [headerTexts, currentMatrix, effectiveAlign, sortCol, commitTableMutation, locale, showToast]
+  );
+
   // 列复制逻辑 (邮件富文本 / 纯文本 / Markdown)
   const handleCopyColEmail = useCallback(async (colIdx: number, colName: string) => {
     const currentRows = processedRows.map(r => r.cells);
-    const colAlign = align?.[colIdx] || header[colIdx]?.align;
+    const colAlign = effectiveAlign[colIdx];
     await copyColumnToClipboard(headerTexts, currentRows, colIdx, {
       includeHeader: true,
       align: colAlign,
@@ -295,7 +428,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
     setQuickCopiedColIdx(colIdx);
     setTimeout(() => setQuickCopiedColIdx(null), 2000);
     showToast(t('tableColCopiedForEmail', locale).replace('{col}', colName));
-  }, [processedRows, align, header, headerTexts, locale, showToast]);
+  }, [processedRows, effectiveAlign, headerTexts, locale, showToast]);
 
   const handleCopyColData = useCallback(async (colIdx: number, colName: string) => {
     const currentRows = processedRows.map(r => r.cells);
@@ -321,7 +454,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
 
   const handleCopyColMarkdown = useCallback(async (colIdx: number, colName: string) => {
     const currentRows = processedRows.map(r => r.cells);
-    const colAlign = align?.[colIdx] || header[colIdx]?.align;
+    const colAlign = effectiveAlign[colIdx];
     await copyColumnToClipboard(headerTexts, currentRows, colIdx, {
       format: 'markdown',
       align: colAlign,
@@ -329,7 +462,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
     setQuickCopiedColIdx(colIdx);
     setTimeout(() => setQuickCopiedColIdx(null), 2000);
     showToast(t('tableColCopiedMarkdown', locale).replace('{col}', colName));
-  }, [processedRows, align, header, headerTexts, locale, showToast]);
+  }, [processedRows, effectiveAlign, headerTexts, locale, showToast]);
 
   const handleCopyCell = useCallback(async (text: string) => {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
@@ -391,13 +524,13 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
   // 6. 对齐样式计算
   const getColAlignmentClass = useCallback(
     (colIdx: number) => {
-      const colAlign = align?.[colIdx] || header[colIdx]?.align;
+      const colAlign = effectiveAlign[colIdx];
       if (colAlign === 'center') return 'text-center';
       if (colAlign === 'right') return 'text-right';
       if (colAlign === 'left') return 'text-left';
       return isNumericColumn[colIdx] ? 'text-right font-mono' : 'text-left';
     },
-    [align, header, isNumericColumn]
+    [effectiveAlign, isNumericColumn]
   );
 
   const hasCustomWidths = Object.keys(colWidths).length > 0;
@@ -414,7 +547,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
         {/* 列宽定义 */}
         <colgroup>
           {showRowNumbers && <col style={{ width: '44px' }} />}
-          {header.map((_, colIdx) => (
+          {displayHeaders.map((_, colIdx) => (
             <col
               key={colIdx}
               style={colWidths[colIdx] ? { width: `${colWidths[colIdx]}px` } : undefined}
@@ -446,11 +579,12 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
                 #
               </th>
             )}
-            {header.map((h, colIdx) => {
+            {displayHeaders.map((h, colIdx) => {
               const isSorted = sortCol === colIdx;
               const alignClass = getColAlignmentClass(colIdx);
               const isColHovered = hoveredColIndex === colIdx;
               const colWidth = colWidths[colIdx];
+              const isEditingThisHeader = editingHeaderCol === colIdx;
               const sortTitle = !isSorted
                 ? t('tableSortNone', locale)
                 : sortDir === 'asc'
@@ -460,7 +594,9 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
               return (
                 <th
                   key={colIdx}
-                  onClick={() => handleToggleSort(colIdx)}
+                  onClick={() => {
+                    if (!isEditingThisHeader) handleToggleSort(colIdx);
+                  }}
                   onContextMenu={e => {
                     e.preventDefault();
                     setContextMenu({
@@ -470,7 +606,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
                       colIdx,
                       colName: h.text || `Col ${colIdx + 1}`,
                       isHeader: true,
-                      align: align?.[colIdx] || h.align,
+                      align: effectiveAlign[colIdx],
                     });
                   }}
                   onMouseEnter={() => setHoveredColIndex(colIdx)}
@@ -484,71 +620,98 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
                     minWidth: 60,
                   }}
                 >
-                  <div
-                    className={`inline-flex items-center gap-1.5 ${
-                      alignClass.includes('text-right')
-                        ? 'flex-row-reverse justify-start'
-                        : alignClass.includes('text-center')
-                        ? 'justify-center'
-                        : 'justify-start'
-                    }`}
-                  >
-                    <span
-                      className={colWidth ? 'truncate' : ''}
-                      dangerouslySetInnerHTML={{
-                        __html: formatRichCellContent(h.text, searchQuery),
+                  {isEditingThisHeader ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      value={headerEditValue}
+                      onClick={e => e.stopPropagation()}
+                      onDoubleClick={e => e.stopPropagation()}
+                      onChange={e => setHeaderEditValue(e.target.value)}
+                      onKeyDown={e => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') {
+                          handleSaveHeaderEdit(colIdx, headerEditValue);
+                        } else if (e.key === 'Escape') {
+                          setEditingHeaderCol(null);
+                        }
+                      }}
+                      onBlur={() => handleSaveHeaderEdit(colIdx, headerEditValue)}
+                      className="w-full px-1.5 py-0.5 rounded border shadow-sm focus:outline-none"
+                      style={{
+                        fontSize: 'inherit',
+                        backgroundColor: 'var(--ov-surface)',
+                        color: 'var(--ov-text)',
+                        borderColor: 'var(--ov-accent, #38bdf8)',
                       }}
                     />
-                    <span
-                      data-clipboard-ignore="true"
-                      className={`ov-table-sort-icon ov-clipboard-ignore inline-flex transition-transform duration-200 ${
-                        isSorted
-                          ? 'opacity-100'
-                          : 'opacity-0 group-hover/th:opacity-60'
+                  ) : (
+                    <div
+                      className={`inline-flex items-center gap-1.5 ${
+                        alignClass.includes('text-right')
+                          ? 'flex-row-reverse justify-start'
+                          : alignClass.includes('text-center')
+                          ? 'justify-center'
+                          : 'justify-start'
                       }`}
-                      style={{
-                        color: isSorted ? 'var(--ov-accent)' : 'var(--ov-text-muted)',
-                      }}
-                      aria-hidden="true"
                     >
-                      {isSorted && sortDir === 'asc' ? (
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      ) : isSorted && sortDir === 'desc' ? (
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      ) : (
-                        <ArrowUpDown className="w-3 h-3" />
-                      )}
-                    </span>
+                      <span
+                        className={colWidth ? 'truncate' : ''}
+                        dangerouslySetInnerHTML={{
+                          __html: formatRichCellContent(h.text, searchQuery),
+                        }}
+                      />
+                      <span
+                        data-clipboard-ignore="true"
+                        className={`ov-table-sort-icon ov-clipboard-ignore inline-flex transition-transform duration-200 ${
+                          isSorted
+                            ? 'opacity-100'
+                            : 'opacity-0 group-hover/th:opacity-60'
+                        }`}
+                        style={{
+                          color: isSorted ? 'var(--ov-accent)' : 'var(--ov-text-muted)',
+                        }}
+                        aria-hidden="true"
+                      >
+                        {isSorted && sortDir === 'asc' ? (
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        ) : isSorted && sortDir === 'desc' ? (
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        ) : (
+                          <ArrowUpDown className="w-3 h-3" />
+                        )}
+                      </span>
 
-                    {/* 快捷复制此列 (直贴邮件/Excel) 按钮 */}
-                    <button
-                      type="button"
-                      data-clipboard-ignore="true"
-                      onClick={e => {
-                        e.stopPropagation();
-                        handleCopyColEmail(colIdx, h.text || `Col ${colIdx + 1}`);
-                      }}
-                      className={`ov-table-col-copy-btn ov-clipboard-ignore p-1 rounded transition-all ${
-                        quickCopiedColIdx === colIdx
-                          ? 'opacity-100 text-emerald-500 scale-110'
-                          : 'opacity-0 group-hover/th:opacity-80 hover:opacity-100 hover:scale-110 text-[var(--ov-text-muted)] hover:text-emerald-400'
-                      }`}
-                      style={{
-                        backgroundColor:
+                      {/* 快捷复制此列 (直贴邮件/Excel) 按钮 */}
+                      <button
+                        type="button"
+                        data-clipboard-ignore="true"
+                        onClick={e => {
+                          e.stopPropagation();
+                          handleCopyColEmail(colIdx, h.text || `Col ${colIdx + 1}`);
+                        }}
+                        className={`ov-table-col-copy-btn ov-clipboard-ignore p-1 rounded transition-all ${
                           quickCopiedColIdx === colIdx
-                            ? 'rgba(16, 185, 129, 0.15)'
-                            : 'transparent',
-                      }}
-                      title={t('tableQuickCopyCol', locale)}
-                      aria-label={t('tableQuickCopyCol', locale)}
-                    >
-                      {quickCopiedColIdx === colIdx ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-500" />
-                      ) : (
-                        <Mail className="w-3 h-3" />
-                      )}
-                    </button>
-                  </div>
+                            ? 'opacity-100 text-emerald-500 scale-110'
+                            : 'opacity-0 group-hover/th:opacity-80 hover:opacity-100 hover:scale-110 text-[var(--ov-text-muted)] hover:text-emerald-400'
+                        }`}
+                        style={{
+                          backgroundColor:
+                            quickCopiedColIdx === colIdx
+                              ? 'rgba(16, 185, 129, 0.15)'
+                              : 'transparent',
+                        }}
+                        title={t('tableQuickCopyCol', locale)}
+                        aria-label={t('tableQuickCopyCol', locale)}
+                      >
+                        {quickCopiedColIdx === colIdx ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Mail className="w-3 h-3" />
+                        )}
+                      </button>
+                    </div>
+                  )}
 
                   {/* 列宽自由拖拽 handle */}
                   <div
@@ -583,7 +746,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
           {processedRows.length === 0 ? (
             <tr>
               <td
-                colSpan={header.length + (showRowNumbers ? 1 : 0)}
+                colSpan={displayHeaders.length + (showRowNumbers ? 1 : 0)}
                 className="px-4 py-8 text-center text-xs"
                 style={{ color: 'var(--ov-text-muted)' }}
               >
@@ -644,7 +807,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
                             cellText,
                             rowIdx: rowItem.originalIndex,
                             isHeader: false,
-                            align: align?.[colIdx] || header[colIdx]?.align,
+                            align: effectiveAlign[colIdx],
                           });
                         }}
                         onDoubleClick={() => {
@@ -764,8 +927,8 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
             <TableIcon className="w-3 h-3" style={{ color: 'var(--ov-accent)' }} />
             <span>
               {t('tableColsRows', locale)
-                .replace('{cols}', String(header.length))
-                .replace('{rows}', String(rows.length))}
+                .replace('{cols}', String(displayHeaders.length))
+                .replace('{rows}', String(currentMatrix.length))}
             </span>
           </span>
 
@@ -774,7 +937,7 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
               <span>
                 {t('tableSearchMatches', locale)
                   .replace('{cur}', String(processedRows.length))
-                  .replace('{total}', String(rows.length))}
+                  .replace('{total}', String(currentMatrix.length))}
               </span>
             </span>
           )}
@@ -1099,8 +1262,50 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
             </span>
           )}
         </div>
-        <div className="text-[10px]" style={{ color: 'var(--ov-text-muted)' }}>
-          {t('tableDblClickEdit', locale)}
+        <div className="flex items-center gap-2">
+          {isEditable && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                data-table-quick-add="row"
+                onClick={() =>
+                  handleInsertRow(Math.max(0, currentMatrix.length - 1), 'below', 0)
+                }
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors text-[10px] font-medium hover:bg-[var(--ov-surface-hover)]"
+                style={{
+                  borderColor: 'var(--ov-border)',
+                  color: 'var(--ov-accent)',
+                  backgroundColor: 'var(--ov-surface)',
+                }}
+                title={t('tableInsertRowBelow', locale)}
+              >
+                <Plus className="w-3 h-3" />
+                <span>{t('tableQuickAddRow', locale)}</span>
+              </button>
+              <button
+                type="button"
+                data-table-quick-add="col"
+                onClick={() =>
+                  handleInsertColumn(Math.max(0, headerTexts.length - 1), 'right', {
+                    isHeader: true,
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border transition-colors text-[10px] font-medium hover:bg-[var(--ov-surface-hover)]"
+                style={{
+                  borderColor: 'var(--ov-border)',
+                  color: 'var(--ov-accent)',
+                  backgroundColor: 'var(--ov-surface)',
+                }}
+                title={t('tableInsertColRight', locale)}
+              >
+                <Plus className="w-3 h-3" />
+                <span>{t('tableQuickAddCol', locale)}</span>
+              </button>
+            </div>
+          )}
+          <div className="text-[10px]" style={{ color: 'var(--ov-text-muted)' }}>
+            {t('tableDblClickEdit', locale)}
+          </div>
         </div>
       </div>
 
@@ -1132,6 +1337,8 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
           cellText={contextMenu.cellText}
           rowIdx={contextMenu.rowIdx}
           isHeader={contextMenu.isHeader}
+          totalRows={currentMatrix.length}
+          totalCols={headerTexts.length}
           locale={locale}
           onClose={() => setContextMenu(null)}
           onCopyColumnEmail={() => handleCopyColEmail(contextMenu.colIdx, contextMenu.colName)}
@@ -1141,6 +1348,56 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
           onCopyCell={contextMenu.cellText !== undefined ? () => handleCopyCell(contextMenu.cellText!) : undefined}
           onCopyRow={contextMenu.rowIdx !== undefined ? () => handleCopyRow(contextMenu.rowIdx!) : undefined}
           onCopyFullTable={handleCopyRich}
+          onInsertRowAbove={
+            isEditable && !contextMenu.isHeader && contextMenu.rowIdx !== undefined
+              ? () => handleInsertRow(contextMenu.rowIdx!, 'above', contextMenu.colIdx)
+              : undefined
+          }
+          onInsertRowBelow={
+            isEditable
+              ? () =>
+                  contextMenu.isHeader
+                    ? handleInsertRow(0, 'above', contextMenu.colIdx)
+                    : handleInsertRow(contextMenu.rowIdx ?? 0, 'below', contextMenu.colIdx)
+              : undefined
+          }
+          onInsertColLeft={
+            isEditable
+              ? () =>
+                  handleInsertColumn(contextMenu.colIdx, 'left', {
+                    isHeader: contextMenu.isHeader,
+                    rowIdx: contextMenu.rowIdx,
+                  })
+              : undefined
+          }
+          onInsertColRight={
+            isEditable
+              ? () =>
+                  handleInsertColumn(contextMenu.colIdx, 'right', {
+                    isHeader: contextMenu.isHeader,
+                    rowIdx: contextMenu.rowIdx,
+                  })
+              : undefined
+          }
+          onRenameHeader={
+            isEditable && contextMenu.isHeader
+              ? () => {
+                  setEditingCell(null);
+                  setEditingHeaderCol(contextMenu.colIdx);
+                  setHeaderEditValue(headerTexts[contextMenu.colIdx] || '');
+                }
+              : undefined
+          }
+          onDeleteRow={
+            isEditable && !contextMenu.isHeader && contextMenu.rowIdx !== undefined
+              ? () => handleDeleteRow(contextMenu.rowIdx!)
+              : undefined
+          }
+          onDeleteCol={
+            isEditable && headerTexts.length > 1
+              ? () => handleDeleteColumn(contextMenu.colIdx)
+              : undefined
+          }
         />
       )}
 
@@ -1148,14 +1405,15 @@ export const TableBlock: React.FC<TableBlockProps> = React.memo(({
       <TableLightboxModal
         isOpen={isFullscreen}
         onClose={() => setIsFullscreen(false)}
-        header={header.map(h => ({ text: h.text, align: h.align }))}
+        header={displayHeaders}
         rows={currentMatrix.map(cells => ({ cells }))}
-        align={align}
+        align={effectiveAlign}
         rawMarkdown={rawMarkdown}
         startLine={startLine}
         isDarkTheme={isDarkTheme}
         locale={locale}
         onOpenSourceAtLine={onOpenSourceAtLine}
+        onUpdateTableMarkdown={onUpdateTableMarkdown}
         initialSearchQuery={searchQuery}
         initialSortCol={sortCol}
         initialSortDir={sortDir}

@@ -8,7 +8,34 @@
 
 ---
 
-## [1.4.53] - 2026-11-21 (当前最新发布)
+## [1.4.56] - 2026-11-29 (当前最新发布)
+
+> [!TIP] v1.4.56 核心升级亮点
+> **Markdown 表格指定行列结构化编辑与源码双向持久化回写全面上线**：
+> 1. **任意指定行/列插入、删除与表头重命名 (`tableUtils.ts`, `TableContextMenu.tsx`, `TableBlock.tsx`, `TableLightboxModal.tsx`)**：
+>    - 新增纯函数表格矩阵操作集（`insertTableRow`、`insertTableColumn`、`deleteTableRow`、`deleteTableColumn`、`updateTableCell`、`updateTableHeaderCell`、`sanitizeMarkdownTableCell`、`shiftColWidthsAfterInsert` / `shiftColWidthsAfterDelete`），同步维护表头、数据行、列对齐标记 (`aligns`) 与自定义列宽映射；
+>    - 在内置表格及全屏灯箱的任意表头或单元格右键菜单（`TableContextMenu`）中新增当前坐标标识（`Header · C#` / `R# · C#`）与「行列编辑」功能区，支持在上方/下方/首行前插入行、在左侧/右侧插入列、重命名表头以及删除当前行/列（自动保留至少 1 列），并随搜索/排序状态自适应保障新行可见；
+>    - 可编辑 Markdown 表格底栏新增「+ 加一行」「+ 加一列」快捷按钮并自动聚焦新建单元格/表头以便直接录入，所有变更通过 `onUpdateTableMarkdown` 实时写回 Markdown 源码；只读数据表格（如 `StructuredDataViewer`）保持只读隔离。
+> 2. **双语本地化与全链路自动化回归测试 (`i18n.ts`, `tests/test-table-utils.mjs`, `tests/test-table-editing-ui.mjs`)**：
+>    - 完整补充中英文 (`zh-CN` / `en-US`) 表格行列编辑词条；新增单元测试与基于 `happy-dom` + React 19 的 Headless DOM 交互回归测试套件。
+
+---
+
+## [1.4.55] - 2026-11-29
+
+> [!TIP] v1.4.55 核心升级亮点
+> **Markdown 导出 Word (`.doc`) 排版保真度全面升级：嵌入图片 A4 页宽等比缩放与代码块行号逐行对齐**：
+> 1. **Word (`.doc`) 嵌入图片按文档可用宽度智能等比缩放 (`exportEngine.ts`)**：
+>    - 新增 `readDataUrlImageDimensions`（支持 PNG / JPEG / GIF / BMP / WebP 二进制文件头同步读取尺寸）与 `calculateWordImageDimensions`，依据 A4 正文可用宽度（`580px` / `435pt`）及引用块、列表、表格单元格等嵌套容器边界精确计算缩放尺寸，并同时写入 HTML `width`/`height` 属性与 `pt` 内联样式，彻底解决 Word / WPS 忽略 `max-width: 100%` 导致大图按原始像素撑爆页面宽度的问题（小图保持原尺寸不放大）。
+> 2. **Word (`.doc`) 代码块行号与代码逐行对齐 (`wordCodeTableHelper.ts`, `exportEngine.ts`, `wordClipboardHelper.ts`)**：
+>    - 将通用 Word 双列代码表格生成器与 DOM 转换器抽离至零重依赖模块 `wordCodeTableHelper.ts`，并在 `buildWordDocumentHtml` 中调用 `convertCodeBlocksToWordTables` 将带行号槽的 Markdown 代码块转换为 Word 原生双列逐行表格（行号与代码严格绑定于同一 `<tr>`），彻底根除 Word / WPS 不支持 CSS `flex` 导致行号与代码上下分离的现象；
+>    - 新增 `preserveWordCodeSpaces` 将前导缩进与连续空格转为 `&nbsp;` 并内联 Prism 语法着色，防止 Word 折叠代码缩进；同时在通用数据表格样式循环中隔离 `[data-word-code-table]`，避免破坏代码块排版。
+> 3. **自动化测试与工程门禁验证 (`tests/test-doc-image-export.mjs`)**：
+>    - 补全二进制头解析、等比缩放边界、嵌套容器收缩、Canvas/SVG/IMG 导出以及代码块行号逐行对齐端到端测试。
+
+---
+
+## [1.4.53] - 2026-11-21
 
 > [!TIP] v1.4.53 核心升级亮点
 > **EPUB 2/3 导航与资源解析深度升级、全书正文高亮搜索、书签/批注工具侧边栏与阅读状态持久化全面交付**：
@@ -147,42 +174,5 @@
 > 4. **全链路自动化测试与门禁覆盖 (`tests/test-pptx-engine.mjs`, `tests/test-pptx-viewer-ui.mjs`, `tests/test-office-operations-matrix.mjs`)**：
 >    - 扩充引擎测试至 15 项全覆盖，新增基于 `happy-dom` 的 React 19 组件交互测试套件，并通过所有治理门禁与构建校验。
 
----
-
-## [1.4.42] - 2026-11-12
-
-> [!TIP] v1.4.42 核心升级亮点
-> **Markdown 渲染全量悬浮操作统一靠最左侧对齐，彻底消除光标悬停时位置漂移跳变**：
-> 1. **悬浮动作胶囊统一固定于左侧 (`MarkdownBlockActionBar.tsx`)**：
->    - 废除原根据文字长短、居中图件、窄表等动态计算右侧偏移量 (`computeBlockContentRightOffset`) 的机制；
->    - 默认全量采用 `position="left"` 与 `leftOffsetPx=8`，使段落、标题、列表、引用、表格、代码块及图表的悬浮操作胶囊统一固定在最左侧垂直轨道上，鼠标上下移览时视觉焦点稳定；
->    - 进阶操作展开（「更多」及「二次删除确认」）统一向右侧自然展开，无需额外钳制左溢出风险；
-> 2. **渲染性能与状态优化 (`MarkdownViewer.tsx`)**：
->    - 移除在 `onMouseEnter` 中高频测量 DOM Range 并触发 `setBlockRightOffsets` 的开销，大幅降低长文档中连续滚动的计算与重渲染压力；
->    - 块级删除「一键撤销」浮条 (`MarkdownBlockUndoToast`) 统一对齐左侧 (`ml-2 mr-auto`)，形成自洽的左侧操作动线；
-> 3. **自动化测试套件与门禁保障 (`tests/test-markdown-block-editor.mjs`)**：
->    - 新增第 10 项关于左侧固定定位、`position="left"` 及杜绝动态计算跳变的严格断言；
->    - 4 大工程门禁与 Markdown 23 套测试 100% 通过。
-
----
-
-## [1.4.41] - 2026-11-10
-
-> [!TIP] v1.4.41 核心升级亮点
-> **全面打通 Mermaid、Graphviz 与 DDD 领域驱动设计的 14 大渲染主题深度联动，彻底消除图表与界面主题不一致现象**：
-> 1. **Mermaid 14 大主题高保真调色盘深度联动 (`src/shared/lib/mermaidConfig.ts`, `MermaidBlock.tsx`, `MermaidStudioCanvas.tsx`)**：
->    - 定义专属 `MermaidThemePalette` 矩阵，涵盖流程图、序列图、状态机、甘特图（任务与分区色阶）、GitGraph（7 阶分支色板）、饼图等专用变量，精准映射 14 大渲染主题（`dracula`、`catppuccin`、`nord`、`tokyo-night`、`sepia`、`forest`、`solarized`、`notion`、`github-dark`、`midnight` 等）；
->    - 在 Markdown 渲染器、MermaidStudioCanvas 画布与 StructuredDataViewer 拓扑图中全面透传 `theme`，缓存版本升级为 `mermaid:v3` 实现跨主题即时隔离刷新；
-> 2. **Graphviz 矢量固化与原生主题自适应 (`src/features/viewers/lib/graphvizTheme.ts`, `graphvizRenderer.ts`, `GraphvizBlock.tsx`)**：
->    - 废除原有的暴力 CSS 反转滤镜（`filter: invert` 会导致用户彩色图元色相完全失真），重构实现原生矢量固化器 `solidifyGraphvizSvg`；
->    - 消除 WASM 原生生成的默认全屏白底矩形，将默认黑线、黑色箭头与文本自适应重映射为当前主题的高对比度语义色，同时 100% 保持用户显式声明的语法原彩（如用户自定义的红绿蓝边框与节点）；
-> 3. **DDD 领域故事图 (Domain Storytelling) 全面统一 14 大主题 (`src/features/viewers/lib/domainStoryEngine.ts`)**：
->    - 将 DDD 引擎中最后的标准领域故事图（`mode: domain-story`）由旧有的二元黑白色板统一接入 `resolveDddPalette`，至此 DDD 的全部 5 种模式（领域故事、事件风暴、上下文映射图、投资象限图、战略画布）100% 与 14 大主题深度融合；
-> 4. **自动化测试套件与物理门禁验证**：
->    - `tests/test-mermaid-config.mjs`、`tests/test-graphviz.mjs`、`tests/test-domainstory-engine.mjs` 增补 14 大主题覆盖与原彩保持断言；
->    - 全量 101/101 套单元测试、`tsc --noEmit`、4 大物理门禁与 `build:plugin` 全部 100% 绿灯通过。
-
----
-
 > [!NOTE] 历史版本归档提示
-> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.40` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。
+> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.42` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。

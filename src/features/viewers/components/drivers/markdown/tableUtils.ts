@@ -354,24 +354,51 @@ export async function copyTableToRichClipboard(
   return { success: false, mode: 'fallback' };
 }
 
+export type TableAlignment = 'left' | 'center' | 'right' | null;
+
+export interface TableMutationResult {
+  headers: string[];
+  rows: string[][];
+  aligns: TableAlignment[];
+  insertedIndex?: number;
+}
+
+/**
+ * 转义 Markdown 表格单元格内容中的未转义竖线与换行符，保证 GFM 解析不跨列错位
+ */
+export function sanitizeMarkdownTableCell(text: string): string {
+  const normalized = (text || '').replace(/\r?\n/g, ' ');
+  return normalized
+    .replace(/\\\|/g, '__OV_ESCAPED_PIPE__')
+    .replace(/\|/g, '\\|')
+    .replace(/__OV_ESCAPED_PIPE__/g, '\\|');
+}
+
 /**
  * 转换表格数据为规整对齐的 Markdown 表格源码
  */
 export function tableToMarkdown(
   headers: string[],
   rows: string[][],
-  aligns?: Array<'left' | 'center' | 'right' | null>
+  aligns?: TableAlignment[]
 ): string {
-  const colWidths = headers.map((h, i) => {
-    let max = (h || '').length;
-    for (const r of rows) {
+  if (!headers || headers.length === 0) return '';
+
+  const safeHeaders = headers.map(h => sanitizeMarkdownTableCell(h || ''));
+  const safeRows = rows.map(row =>
+    headers.map((_, i) => sanitizeMarkdownTableCell(row?.[i] || ''))
+  );
+
+  const colWidths = safeHeaders.map((h, i) => {
+    let max = h.length;
+    for (const r of safeRows) {
       const cellLen = (r[i] || '').length;
       if (cellLen > max) max = cellLen;
     }
     return Math.max(max, 3);
   });
 
-  const pad = (text: string, width: number, align?: 'left' | 'center' | 'right' | null) => {
+  const pad = (text: string, width: number, align?: TableAlignment) => {
     const val = text || '';
     const diff = width - val.length;
     if (diff <= 0) return val;
@@ -386,7 +413,7 @@ export function tableToMarkdown(
     return val + ' '.repeat(diff);
   };
 
-  const headerRow = `| ${headers.map((h, i) => pad(h, colWidths[i], aligns?.[i])).join(' | ')} |`;
+  const headerRow = `| ${safeHeaders.map((h, i) => pad(h, colWidths[i], aligns?.[i])).join(' | ')} |`;
 
   const separatorRow = `| ${colWidths
     .map((w, i) => {
@@ -398,11 +425,237 @@ export function tableToMarkdown(
     })
     .join(' | ')} |`;
 
-  const bodyRows = rows.map(
+  const bodyRows = safeRows.map(
     row => `| ${row.map((c, i) => pad(c, colWidths[i], aligns?.[i])).join(' | ')} |`
   );
 
   return [headerRow, separatorRow, ...bodyRows].join('\n');
+}
+
+/**
+ * 归一化表格矩阵结构，确保表头、数据行与列对齐数组长度一致
+ */
+export function normalizeTableData(
+  headers: string[],
+  rows: string[][],
+  aligns?: TableAlignment[]
+): { headers: string[]; rows: string[][]; aligns: TableAlignment[] } {
+  const normHeaders = headers.map(h => h ?? '');
+  const colCount = normHeaders.length;
+  const normAligns: TableAlignment[] = Array.from(
+    { length: colCount },
+    (_, i) => aligns?.[i] ?? null
+  );
+  const normRows = rows.map(row =>
+    Array.from({ length: colCount }, (_, i) => row?.[i] ?? '')
+  );
+  return { headers: normHeaders, rows: normRows, aligns: normAligns };
+}
+
+/**
+ * 在指定行上方或下方插入新行
+ */
+export function insertTableRow(
+  headers: string[],
+  rows: string[][],
+  rowIdx: number,
+  position: 'above' | 'below',
+  aligns?: TableAlignment[],
+  newRow?: string[]
+): TableMutationResult {
+  const norm = normalizeTableData(headers, rows, aligns);
+  const colCount = norm.headers.length;
+  if (colCount === 0) {
+    return { ...norm, insertedIndex: 0 };
+  }
+
+  let insertAt = 0;
+  if (norm.rows.length > 0) {
+    const safeIdx = Math.max(0, Math.min(rowIdx, norm.rows.length - 1));
+    insertAt = position === 'above' ? safeIdx : safeIdx + 1;
+  }
+
+  const createdRow = Array.from({ length: colCount }, (_, i) => newRow?.[i] ?? '');
+  const nextRows = [
+    ...norm.rows.slice(0, insertAt),
+    createdRow,
+    ...norm.rows.slice(insertAt),
+  ];
+
+  return {
+    headers: norm.headers,
+    rows: nextRows,
+    aligns: norm.aligns,
+    insertedIndex: insertAt,
+  };
+}
+
+/**
+ * 在指定列左侧或右侧插入新列（同步扩展表头、每行单元格与对齐数组）
+ */
+export function insertTableColumn(
+  headers: string[],
+  rows: string[][],
+  aligns: TableAlignment[] | undefined,
+  colIdx: number,
+  position: 'left' | 'right',
+  newHeader?: string
+): TableMutationResult {
+  const norm = normalizeTableData(headers, rows, aligns);
+  const colCount = norm.headers.length;
+
+  let insertAt = 0;
+  if (colCount > 0) {
+    const safeIdx = Math.max(0, Math.min(colIdx, colCount - 1));
+    insertAt = position === 'left' ? safeIdx : safeIdx + 1;
+  }
+
+  const headerLabel = newHeader !== undefined ? newHeader : `Col ${colCount + 1}`;
+  const nextHeaders = [
+    ...norm.headers.slice(0, insertAt),
+    headerLabel,
+    ...norm.headers.slice(insertAt),
+  ];
+  const nextAligns: TableAlignment[] = [
+    ...norm.aligns.slice(0, insertAt),
+    null,
+    ...norm.aligns.slice(insertAt),
+  ];
+  const nextRows = norm.rows.map(row => [
+    ...row.slice(0, insertAt),
+    '',
+    ...row.slice(insertAt),
+  ]);
+
+  return {
+    headers: nextHeaders,
+    rows: nextRows,
+    aligns: nextAligns,
+    insertedIndex: insertAt,
+  };
+}
+
+/**
+ * 删除指定索引的数据行
+ */
+export function deleteTableRow(
+  headers: string[],
+  rows: string[][],
+  rowIdx: number,
+  aligns?: TableAlignment[]
+): TableMutationResult {
+  const norm = normalizeTableData(headers, rows, aligns);
+  if (rowIdx < 0 || rowIdx >= norm.rows.length) {
+    return norm;
+  }
+  return {
+    headers: norm.headers,
+    rows: norm.rows.filter((_, idx) => idx !== rowIdx),
+    aligns: norm.aligns,
+  };
+}
+
+/**
+ * 删除指定索引的列（至少保留 1 列）
+ */
+export function deleteTableColumn(
+  headers: string[],
+  rows: string[][],
+  aligns: TableAlignment[] | undefined,
+  colIdx: number
+): TableMutationResult {
+  const norm = normalizeTableData(headers, rows, aligns);
+  if (norm.headers.length <= 1 || colIdx < 0 || colIdx >= norm.headers.length) {
+    return norm;
+  }
+  return {
+    headers: norm.headers.filter((_, idx) => idx !== colIdx),
+    rows: norm.rows.map(row => row.filter((_, idx) => idx !== colIdx)),
+    aligns: norm.aligns.filter((_, idx) => idx !== colIdx),
+  };
+}
+
+/**
+ * 更新指定数据单元格文本
+ */
+export function updateTableCell(
+  headers: string[],
+  rows: string[][],
+  rowIdx: number,
+  colIdx: number,
+  value: string,
+  aligns?: TableAlignment[]
+): TableMutationResult {
+  const norm = normalizeTableData(headers, rows, aligns);
+  if (rowIdx < 0 || rowIdx >= norm.rows.length || colIdx < 0 || colIdx >= norm.headers.length) {
+    return norm;
+  }
+  const nextRows = norm.rows.map((row, r) => {
+    if (r !== rowIdx) return row;
+    const copy = [...row];
+    copy[colIdx] = value;
+    return copy;
+  });
+  return {
+    headers: norm.headers,
+    rows: nextRows,
+    aligns: norm.aligns,
+  };
+}
+
+/**
+ * 更新指定表头列文本
+ */
+export function updateTableHeaderCell(
+  headers: string[],
+  rows: string[][],
+  colIdx: number,
+  value: string,
+  aligns?: TableAlignment[]
+): TableMutationResult {
+  const norm = normalizeTableData(headers, rows, aligns);
+  if (colIdx < 0 || colIdx >= norm.headers.length) {
+    return norm;
+  }
+  const nextHeaders = [...norm.headers];
+  nextHeaders[colIdx] = value;
+  return {
+    headers: nextHeaders,
+    rows: norm.rows,
+    aligns: norm.aligns,
+  };
+}
+
+/**
+ * 插入列后同步右移自定义列宽映射
+ */
+export function shiftColWidthsAfterInsert(
+  colWidths: Record<number, number>,
+  insertedColIdx: number
+): Record<number, number> {
+  const next: Record<number, number> = {};
+  for (const [k, width] of Object.entries(colWidths)) {
+    const idx = Number(k);
+    if (Number.isNaN(idx)) continue;
+    next[idx >= insertedColIdx ? idx + 1 : idx] = width;
+  }
+  return next;
+}
+
+/**
+ * 删除列后同步左移自定义列宽映射
+ */
+export function shiftColWidthsAfterDelete(
+  colWidths: Record<number, number>,
+  deletedColIdx: number
+): Record<number, number> {
+  const next: Record<number, number> = {};
+  for (const [k, width] of Object.entries(colWidths)) {
+    const idx = Number(k);
+    if (Number.isNaN(idx) || idx === deletedColIdx) continue;
+    next[idx > deletedColIdx ? idx - 1 : idx] = width;
+  }
+  return next;
 }
 
 /**

@@ -1,6 +1,6 @@
 /**
  * OmniView Markdown 表格右键快捷上下文菜单 (TableContextMenu)
- * 支持右键直接复制整列 (邮件富文本/纯文本/Markdown)、单元格、整行与整表
+ * 支持右键在指定行/列插入或删除行列、重命名表头，以及复制整列 (邮件富文本/纯文本/Markdown)、单元格、整行与整表
  * 使用 React Portal 脱离局部层叠上下文，并具备视口智能边界自适应与无障碍键盘支持
  * 作者: 周赞
  */
@@ -14,7 +14,12 @@ import {
   Rows,
   Sparkles,
   Columns,
-  Check,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import { Locale, t } from '../../../../../shared/lib/i18n';
 
@@ -27,6 +32,8 @@ export interface TableContextMenuProps {
   cellText?: string;
   rowIdx?: number;
   isHeader?: boolean;
+  totalRows?: number;
+  totalCols?: number;
   locale?: Locale;
   onClose: () => void;
   onCopyColumnEmail: () => void;
@@ -36,6 +43,13 @@ export interface TableContextMenuProps {
   onCopyCell?: () => void;
   onCopyRow?: () => void;
   onCopyFullTable?: () => void;
+  onInsertRowAbove?: () => void;
+  onInsertRowBelow?: () => void;
+  onInsertColLeft?: () => void;
+  onInsertColRight?: () => void;
+  onRenameHeader?: () => void;
+  onDeleteRow?: () => void;
+  onDeleteCol?: () => void;
 }
 
 export const TableContextMenu: React.FC<TableContextMenuProps> = ({
@@ -47,6 +61,7 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
   cellText,
   rowIdx,
   isHeader = false,
+  totalCols,
   locale = 'zh-CN',
   onClose,
   onCopyColumnEmail,
@@ -56,16 +71,34 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
   onCopyCell,
   onCopyRow,
   onCopyFullTable,
+  onInsertRowAbove,
+  onInsertRowBelow,
+  onInsertColLeft,
+  onInsertColRight,
+  onRenameHeader,
+  onDeleteRow,
+  onDeleteCol,
 }) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [adjustedPos, setAdjustedPos] = useState<{ x: number; y: number }>({ x, y });
+
+  const hasStructureActions = Boolean(
+    onInsertRowAbove ||
+      onInsertRowBelow ||
+      onInsertColLeft ||
+      onInsertColRight ||
+      onRenameHeader ||
+      onDeleteRow ||
+      onDeleteCol
+  );
+  const canDeleteCol = Boolean(onDeleteCol && (totalCols === undefined || totalCols > 1));
 
   // 视口边界溢出防护计算
   useLayoutEffect(() => {
     if (!isOpen) return;
     const menuEl = menuRef.current;
-    const menuWidth = menuEl ? menuEl.offsetWidth || 250 : 250;
-    const menuHeight = menuEl ? menuEl.offsetHeight || 310 : 310;
+    const menuWidth = menuEl ? menuEl.offsetWidth || 256 : 256;
+    const menuHeight = menuEl ? menuEl.offsetHeight || (hasStructureActions ? 480 : 310) : 360;
 
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
@@ -81,7 +114,7 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
     }
 
     setAdjustedPos({ x: targetX, y: targetY });
-  }, [isOpen, x, y]);
+  }, [isOpen, x, y, hasStructureActions, isHeader, rowIdx, colIdx]);
 
   // 全局事件监听 (ESC 键退出、滚轮或外部点击关闭)
   useEffect(() => {
@@ -116,6 +149,12 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
 
   if (!isOpen) return null;
 
+  const coordBadge = isHeader
+    ? `Header · C${colIdx + 1}`
+    : rowIdx !== undefined
+    ? `R${rowIdx + 1} · C${colIdx + 1}`
+    : `Col ${colIdx + 1}`;
+
   return createPortal(
     <div
       role="dialog"
@@ -129,6 +168,7 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
     >
       <div
         ref={menuRef}
+        data-ov-table-context-menu="true"
         style={{
           left: `${adjustedPos.x}px`,
           top: `${adjustedPos.y}px`,
@@ -137,10 +177,10 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
           boxShadow: '0 12px 32px -4px rgba(0, 0, 0, 0.38), 0 4px 12px rgba(0, 0, 0, 0.22)',
           color: 'var(--ov-text, #cdd6f4)',
         }}
-        className="fixed min-w-[240px] max-w-[320px] rounded-lg border py-1.5 shadow-2xl backdrop-blur-md text-xs font-sans animate-in fade-in zoom-in-95 duration-100 z-[100000]"
+        className="fixed min-w-[252px] max-w-[330px] max-h-[85vh] overflow-y-auto rounded-lg border py-1.5 shadow-2xl backdrop-blur-md text-xs font-sans animate-in fade-in zoom-in-95 duration-100 z-[100000]"
         onClick={e => e.stopPropagation()}
       >
-        {/* 顶部标题栏：显示当前所选列名与类型 */}
+        {/* 顶部标题栏：显示当前所选列名与行列坐标 */}
         <div
           className="px-3 py-1.5 border-b mb-1 flex items-center justify-between gap-2"
           style={{
@@ -149,19 +189,151 @@ export const TableContextMenu: React.FC<TableContextMenuProps> = ({
           }}
         >
           <div className="flex items-center gap-1.5 overflow-hidden">
-            <Columns className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-            <span className="font-semibold truncate max-w-[170px]" title={colName}>
+            <Columns className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ov-accent, #38bdf8)' }} />
+            <span className="font-semibold truncate max-w-[165px]" title={colName}>
               {colName}
             </span>
           </div>
-          <span className="text-[10px] font-mono px-1.5 py-0.2 rounded border text-cyan-400/90 border-cyan-500/30 bg-cyan-500/10 shrink-0">
-            Col {colIdx + 1}
+          <span
+            className="text-[10px] font-mono px-1.5 py-0.2 rounded border shrink-0"
+            style={{
+              color: 'var(--ov-accent, #38bdf8)',
+              borderColor: 'var(--ov-border)',
+              backgroundColor: 'var(--ov-surface-hover, rgba(56, 189, 248, 0.1))',
+            }}
+          >
+            {coordBadge}
           </span>
         </div>
 
-        {/* 核心动作组 1: 邮件与列复制操作 (用户最核心诉求) */}
+        {/* 行列结构编辑动作组（仅可编辑 Markdown 表格呈现） */}
+        {hasStructureActions && (
+          <>
+            <div
+              className="px-3 py-0.5 text-[10px] font-medium uppercase tracking-wider"
+              style={{ color: 'var(--ov-text-muted)' }}
+            >
+              {t('tableStructureEditSection', locale)}
+            </div>
+            <div className="px-1 space-y-0.5">
+              {!isHeader && rowIdx !== undefined && onInsertRowAbove && (
+                <button
+                  type="button"
+                  data-table-action="insert-row-above"
+                  onClick={() => {
+                    onInsertRowAbove();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))] text-[var(--ov-text)]"
+                >
+                  <ArrowUp className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ov-accent, #38bdf8)' }} />
+                  <span>{t('tableInsertRowAbove', locale)}</span>
+                </button>
+              )}
+
+              {onInsertRowBelow && (
+                <button
+                  type="button"
+                  data-table-action={isHeader ? 'insert-row-first' : 'insert-row-below'}
+                  onClick={() => {
+                    onInsertRowBelow();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))] text-[var(--ov-text)]"
+                >
+                  <ArrowDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ov-accent, #38bdf8)' }} />
+                  <span>{isHeader ? t('tableInsertRowFirst', locale) : t('tableInsertRowBelow', locale)}</span>
+                </button>
+              )}
+
+              {onInsertColLeft && (
+                <button
+                  type="button"
+                  data-table-action="insert-col-left"
+                  onClick={() => {
+                    onInsertColLeft();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))] text-[var(--ov-text)]"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ov-success, #34d399)' }} />
+                  <span>{t('tableInsertColLeft', locale)}</span>
+                </button>
+              )}
+
+              {onInsertColRight && (
+                <button
+                  type="button"
+                  data-table-action="insert-col-right"
+                  onClick={() => {
+                    onInsertColRight();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))] text-[var(--ov-text)]"
+                >
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ov-success, #34d399)' }} />
+                  <span>{t('tableInsertColRight', locale)}</span>
+                </button>
+              )}
+
+              {isHeader && onRenameHeader && (
+                <button
+                  type="button"
+                  data-table-action="rename-header"
+                  onClick={() => {
+                    onRenameHeader();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))] text-[var(--ov-text)]"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ov-warning, #fbbf24)' }} />
+                  <span>{t('tableRenameCol', locale)}</span>
+                </button>
+              )}
+
+              {!isHeader && rowIdx !== undefined && onDeleteRow && (
+                <button
+                  type="button"
+                  data-table-action="delete-row"
+                  onClick={() => {
+                    onDeleteRow();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))]"
+                  style={{ color: 'var(--ov-danger, #f87171)' }}
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('tableDeleteRow', locale)}</span>
+                </button>
+              )}
+
+              {canDeleteCol && (
+                <button
+                  type="button"
+                  data-table-action="delete-col"
+                  onClick={() => {
+                    onDeleteCol?.();
+                    onClose();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left transition-colors hover:bg-[var(--ov-surface-hover,rgba(255,255,255,0.08))]"
+                  style={{ color: 'var(--ov-danger, #f87171)' }}
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t('tableDeleteCol', locale)}</span>
+                </button>
+              )}
+            </div>
+
+            <div
+              className="my-1.5 border-t"
+              style={{ borderColor: 'var(--ov-border, rgba(255, 255, 255, 0.08))' }}
+            />
+          </>
+        )}
+
+        {/* 核心动作组 1: 邮件与列复制操作 */}
         <div className="px-1 space-y-0.5">
-          {/* 1. 邮件富文本格式复制 (最推荐，自带邮件边框与样式) */}
+          {/* 1. 邮件富文本格式复制 */}
           <button
             type="button"
             onClick={() => {

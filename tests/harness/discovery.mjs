@@ -37,6 +37,7 @@ const SUITE_CONFIG_OVERRIDES = {
   'test-settings-integration.mjs': { mode: 'node', category: 'storage' },
   'test-codeblock-hover-toolbar.mjs': { mode: 'node', category: 'markdown' },
   'test-headless-ui-interactions.mjs': { mode: 'node', category: 'headless' },
+  'test-table-editing-ui.mjs': { mode: 'node', category: 'headless' },
   'test-svg-v2-advanced-interactions.mjs': { mode: 'node', category: 'headless' },
   'test-svg-global-styles.mjs': { mode: 'node', category: 'svg' },
   'test-svg-collapsible-panels.mjs': { mode: 'node', category: 'svg' },

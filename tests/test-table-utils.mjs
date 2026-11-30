@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { marked } from 'marked';
 import {
   parseNumericValue,
   parseDateValue,
@@ -21,6 +22,14 @@ import {
   tableColumnToEmailHtml,
   tableColumnToMarkdown,
   copyColumnToClipboard,
+  insertTableRow,
+  insertTableColumn,
+  deleteTableRow,
+  deleteTableColumn,
+  updateTableCell,
+  updateTableHeaderCell,
+  shiftColWidthsAfterInsert,
+  shiftColWidthsAfterDelete,
 } from '../src/features/viewers/components/drivers/markdown/tableUtils.ts';
 
 console.log('🧪 开始 Markdown 表格工具链单元测试...');
@@ -249,6 +258,85 @@ console.log('🧪 开始 Markdown 表格工具链单元测试...');
     assert.ok(typeof copyColMdRes.success === 'boolean');
 
     console.log('  ✅ 9. 单列数据提取、Markdown 列、邮件富文本 HTML 与剪贴板互操作测试通过');
+  }
+
+  // 10. 指定行列插入/删除/单元格与表头更新及 Markdown 解析往返测试
+  {
+    const baseHeaders = ['Name', 'Role', 'Score'];
+    const baseRows = [
+      ['Alice', 'Admin', '95'],
+      ['Bob', 'User', '88'],
+    ];
+    const baseAligns = ['left', 'center', 'right'];
+
+    // (1) 在指定行上方/下方插入行
+    const insAbove = insertTableRow(baseHeaders, baseRows, 1, 'above', baseAligns);
+    assert.equal(insAbove.rows.length, 3);
+    assert.equal(insAbove.insertedIndex, 1);
+    assert.deepEqual(insAbove.rows[1], ['', '', '']);
+    assert.deepEqual(insAbove.rows[2], ['Bob', 'User', '88']);
+
+    const insBelow = insertTableRow(baseHeaders, baseRows, 0, 'below', baseAligns, ['Carol', 'Mod', '91']);
+    assert.equal(insBelow.rows.length, 3);
+    assert.equal(insBelow.insertedIndex, 1);
+    assert.deepEqual(insBelow.rows[1], ['Carol', 'Mod', '91']);
+
+    // 空表插入首行
+    const insEmpty = insertTableRow(baseHeaders, [], 0, 'above', baseAligns);
+    assert.equal(insEmpty.rows.length, 1);
+    assert.deepEqual(insEmpty.rows[0], ['', '', '']);
+
+    // (2) 在指定列左侧/右侧插入列（同步扩展 aligns 与每行单元格）
+    const insColLeft = insertTableColumn(baseHeaders, baseRows, baseAligns, 1, 'left', 'Dept');
+    assert.deepEqual(insColLeft.headers, ['Name', 'Dept', 'Role', 'Score']);
+    assert.deepEqual(insColLeft.aligns, ['left', null, 'center', 'right']);
+    assert.equal(insColLeft.insertedIndex, 1);
+    assert.deepEqual(insColLeft.rows, [
+      ['Alice', '', 'Admin', '95'],
+      ['Bob', '', 'User', '88'],
+    ]);
+
+    const insColRight = insertTableColumn(baseHeaders, baseRows, baseAligns, 2, 'right', 'Note');
+    assert.deepEqual(insColRight.headers, ['Name', 'Role', 'Score', 'Note']);
+    assert.deepEqual(insColRight.aligns, ['left', 'center', 'right', null]);
+    assert.equal(insColRight.insertedIndex, 3);
+    assert.deepEqual(insColRight.rows, [
+      ['Alice', 'Admin', '95', ''],
+      ['Bob', 'User', '88', ''],
+    ]);
+
+    // (3) 删除指定行与指定列（保留至少 1 列）
+    const delRow = deleteTableRow(baseHeaders, baseRows, 0, baseAligns);
+    assert.deepEqual(delRow.rows, [['Bob', 'User', '88']]);
+
+    const delCol = deleteTableColumn(baseHeaders, baseRows, baseAligns, 1);
+    assert.deepEqual(delCol.headers, ['Name', 'Score']);
+    assert.deepEqual(delCol.aligns, ['left', 'right']);
+    assert.deepEqual(delCol.rows, [
+      ['Alice', '95'],
+      ['Bob', '88'],
+    ]);
+
+    const singleColGuard = deleteTableColumn(['Only'], [['v1']], ['left'], 0);
+    assert.deepEqual(singleColGuard.headers, ['Only'], '删除最后仅剩的一列时应保持不变');
+
+    // (4) 表头、单元格更新与列宽映射偏移
+    const updatedCell = updateTableCell(insColLeft.headers, insColLeft.rows, 0, 1, 'Platform | Core', insColLeft.aligns);
+    const updatedHeader = updateTableHeaderCell(updatedCell.headers, updatedCell.rows, 1, 'Team', updatedCell.aligns);
+    const roundtripMd = tableToMarkdown(updatedHeader.headers, updatedHeader.rows, updatedHeader.aligns);
+    const parsedTokens = marked.lexer(roundtripMd);
+    const tableToken = parsedTokens.find(tok => tok.type === 'table');
+    assert.ok(tableToken, '生成的 Markdown 表格必须能被 marked 正常解析');
+    assert.equal(tableToken.header.length, 4);
+    assert.equal(tableToken.header[1].text, 'Team');
+    assert.equal(tableToken.rows.length, 2);
+    assert.equal(tableToken.rows[0][1].text, 'Platform | Core');
+
+    // 列宽映射同步平移
+    assert.deepEqual(shiftColWidthsAfterInsert({ 0: 100, 1: 140, 2: 180 }, 1), { 0: 100, 2: 140, 3: 180 });
+    assert.deepEqual(shiftColWidthsAfterDelete({ 0: 100, 1: 140, 2: 180 }, 1), { 0: 100, 1: 180 });
+
+    console.log('  ✅ 10. 指定行列插入/删除、单元格转义与 marked 往返解析测试通过');
   }
 
   console.log('🎉 所有 Markdown 表格单元测试全部通过！');
