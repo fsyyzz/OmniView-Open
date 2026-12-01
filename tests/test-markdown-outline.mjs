@@ -130,12 +130,98 @@ assert.ok(
   '【树形模式】组件必须接入大纲建树 / 可见行展开逻辑'
 );
 
-// 4. 大纲建树纯函数行为断言（内联最小实现契约，避免依赖打包）
+// 4. 大纲建树纯函数行为断言
 const astPath = path.resolve('src/features/viewers/lib/markdownAst.ts');
 const astContent = fs.readFileSync(astPath, 'utf8');
 assert.ok(astContent.includes('export function buildOutlineTree'), '必须导出 buildOutlineTree');
 assert.ok(astContent.includes('export function flattenVisibleOutlineTree'), '必须导出 flattenVisibleOutlineTree');
 assert.ok(astContent.includes('export function collectOutlineAncestorIndexes'), '必须导出 collectOutlineAncestorIndexes');
+
+// 5. parseMarkdownHeadings 行为级单测：严禁将代码块/Frontmatter/注释/公式块内的 # 误解析为目录大纲
+import { bundleAndLoadTsx } from './harness/module-loader.mjs';
+
+const astMod = await bundleAndLoadTsx(`
+  export {
+    parseMarkdownHeadings,
+    extractSectionContent,
+    buildOutlineTree,
+  } from './src/features/viewers/lib/markdownAst.ts';
+`);
+
+const complexDoc = [
+  '---',                              // 0: YAML frontmatter start
+  '# YAML 注释不应进入大纲',             // 1
+  'title: Outline Test',              // 2
+  '---',                              // 3: YAML frontmatter end
+  '',                                 // 4
+  '# 第一章 总览',                     // 5 -> heading[0]
+  '',                                 // 6
+  '```python',                        // 7
+  '# Python 注释不应进入大纲',           // 8
+  '## Python 二级注释也不应进入大纲',      // 9
+  '```',                              // 10
+  '',                                 // 11
+  '~~~bash',                          // 12
+  '# Bash 波浪线围栏注释',              // 13
+  '~~~',                              // 14
+  '',                                 // 15
+  '````markdown',                     // 16: 4-backtick 嵌套围栏
+  '# 示例 Markdown 一级标题',            // 17
+  '```js',                            // 18
+  '# JS 注释',                         // 19
+  '```',                              // 20: 3-backtick 不得提前闭合 4-backtick
+  '## 仍在 4-backtick 围栏内的二级标题',  // 21
+  '````',                             // 22: 闭合 4-backtick
+  '',                                 // 23
+  '```inline` not a fence',           // 24: info string 含反引号，不是围栏代码块
+  '## 1.1 C# 与 F# 开发规范 ###',       // 25 -> heading[1] (不得吞掉 C# 的 #)
+  '',                                 // 26
+  '    # 4 空格缩进代码块不应进入大纲',    // 27
+  '\t# Tab 缩进代码块不应进入大纲',       // 28
+  '#not-a-heading',                   // 29: 无空格，不是标题
+  '',                                 // 30
+  '<!--',                             // 31
+  '# HTML 注释内的标题不应进入大纲',      // 32
+  '-->',                              // 33
+  '',                                 // 34
+  '<pre>',                            // 35
+  '# pre 标签内的标题不应进入大纲',       // 36
+  '</pre>',                           // 37
+  '',                                 // 38
+  '$$',                               // 39
+  '# 公式块内的注释不应进入大纲',         // 40
+  '$$',                               // 41
+  '',                                 // 42
+  '  ### 1.1.1 缩进 2 空格的合法标题',    // 43 -> heading[2]
+].join('\n');
+
+const parsedHeadings = astMod.parseMarkdownHeadings(complexDoc);
+assert.deepStrictEqual(
+  parsedHeadings,
+  [
+    { level: 1, text: '第一章 总览', index: 5 },
+    { level: 2, text: '1.1 C# 与 F# 开发规范', index: 25 },
+    { level: 3, text: '1.1.1 缩进 2 空格的合法标题', index: 43 },
+  ],
+  'parseMarkdownHeadings 必须忽略所有代码块/Frontmatter/注释/公式块中的 #，并保留精确源码行号与 C# 文本'
+);
+
+// 验证未闭合围栏代码块不会在 EOF 前把后续内容误算为标题
+const unclosedFenceDoc = [
+  '# 合法章节',
+  '```bash',
+  '# 未闭合代码块中的注释',
+].join('\n');
+assert.deepStrictEqual(
+  astMod.parseMarkdownHeadings(unclosedFenceDoc),
+  [{ level: 1, text: '合法章节', index: 0 }],
+  '未闭合围栏代码块中的 # 注释不应进入目录大纲'
+);
+
+// 验证 extractSectionContent 基于过滤后精确行号提取章节全文
+const extractedSec = astMod.extractSectionContent(complexDoc, parsedHeadings, 1);
+assert.ok(extractedSec.startsWith('## 1.1 C# 与 F# 开发规范 ###'), 'extractSectionContent 起始行应精确对齐');
+assert.ok(extractedSec.includes('缩进 2 空格的合法标题'), 'H3 属于 H2 子章节，应包含在提取范围内');
 
 const markdownViewerPath = path.resolve('src/features/viewers/components/drivers/MarkdownViewer.tsx');
 const markdownViewerContent = fs.readFileSync(markdownViewerPath, 'utf8');
@@ -148,4 +234,4 @@ assert.ok(
   '【搜索高亮防腐】禁止对 markdown-content 直接使用不稳定的 dangerouslySetInnerHTML 对象字面量'
 );
 
-console.log('✅ Markdown 大纲导航单滚动条规范与拖拽调整大小回归测试全部通过！');
+console.log('✅ Markdown 大纲导航单滚动条规范、代码块防误识别与拖拽调整大小回归测试全部通过！');

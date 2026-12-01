@@ -8,7 +8,22 @@
 
 ---
 
-## [1.4.56] - 2026-11-29 (当前最新发布)
+## [1.4.57] - 2026-11-30 (当前最新发布)
+
+> [!TIP] v1.4.57 核心修复亮点
+> **彻底修复 Markdown 渲染中代码块内 `#` 注释/示例标题误进入目录大纲的问题**：
+> 1. **非正文块精确隔离扫描引擎 (`markdownAst.ts`)**：
+>    - 新增 `iterateMarkdownProseLines` 纯函数扫描器，严格按 CommonMark 规范跳过围栏代码块（` ``` ` / `~~~`、0–3 空格缩进、4+ 反引号嵌套围栏及未闭合围栏）、4 空格/Tab 缩进代码块、YAML/TOML Frontmatter、多行 HTML 注释 (`<!-- ... -->`)、`<pre>...</pre>` 块及 `$$ ... $$` 块级公式，并修正 `C#` 等末尾 `#` 被误裁切的问题；
+>    - `parseMarkdownHeadings` 全面接入该隔离机制并保留精确 0-based 源码行号，确保侧边栏目录大纲、工具栏章节统计与章节全文复制/源码定位与正文渲染结果 100% 一致。
+> 2. **健康度体检豁免与滚动高亮定位加固 (`markdownHealthLinter.ts`, `useScrollHeadingSpy.ts`)**：
+>    - `lintMarkdownHealth` 同步接入 `iterateMarkdownProseLines`，消除代码块内示例文本触发误报标题层级跳跃或失效链接告警；
+>    - `useScrollHeadingSpy` 过滤 `.markdown-code-block` / `pre` / `.ov-ai-diff-before` 内的标题节点并优先按 `data-source-line` 精准定位跳转。
+> 3. **自动化回归测试覆盖 (`tests/test-markdown-outline.mjs`, `tests/test-markdown-health-linter.mjs`)**：
+>    - 补充多语言代码块、嵌套围栏、行内反引号、Frontmatter、HTML 注释、`<pre>`、公式块与未闭合围栏的行为级单测。
+
+---
+
+## [1.4.56] - 2026-11-29
 
 > [!TIP] v1.4.56 核心升级亮点
 > **Markdown 表格指定行列结构化编辑与源码双向持久化回写全面上线**：
@@ -150,29 +165,5 @@
 > 4. **全链路自动化测试与门禁覆盖 (`tests/test-docx-*.mjs`)**：
 >    - 扩充引擎、分页、Markdown 转换测试，新增 `tests/test-docx-viewer-ui.mjs` Headless DOM React 19 组件交互测试套件，并通过所有工程门禁与构建校验。
 
----
-
-## [1.4.46] - 2026-11-16
-
-> [!TIP] v1.4.46 核心升级亮点
-> **PowerPoint (`.pptx`) 演播工作台全面架构级升级 (方案 C)：纯 TS OOXML AST 内核、1:1 等比自适应舞台、原生图表与专业演播套件**：
-> 1. **纯 TS OOXML XML AST 与母版继承内核 (`src/features/viewers/lib/pptxXmlUtils.ts`, `pptxEngine.ts`)**：
->    - 废除正则表达式与弱 `DOMParser` 解析链路，自研零外部依赖嵌套 XML AST 解析器，精准处理 CDATA、注释与实体解码；
->    - 支持 `slideMaster` / `slideLayout` 背景渐变/图片、颜色映射表 (`clrMap` / `clrMapOvr`) 与占位符样式逐级继承；
->    - 严格遵循 `<p:sldIdLst>` + `presentation.xml.rels` 真实幻灯片顺序与隐藏页 (`show="0"`) 标记，支持 `<p:grpSp>` 嵌套组合子坐标 (`chOff`/`chExt`) 矩阵变换与 `<p:cxnSp>` 连线；
->    - 完整支持 OOXML 色彩修饰符 (`tint` / `shade` / `lumMod` / `lumOff` / `satMod` / `alpha` + `sysClr` 回退)、`<a:gradFill>` 渐变、项目符号与自动编号 (`buAutoNum`)、超链接、跨行跨列合并表格 (`gridSpan`/`rowSpan`) 以及原生内嵌图表 (`ppt/charts/chart*.xml`)；
->    - 提供 `pptxToMarkdown()` 结构化导出与 `buildPptxPrintHtml()` 多页分页打印 HTML 构建，并同步升级 `examples/pptx/omniview-tech-presentation.pptx` 演示文件。
-> 2. **1:1 等比舞台与高保真子组件矩阵 (`src/features/viewers/components/drivers/pptx/*`)**：
->    - `PptxShapeSvg.tsx`：基于原生 SVG 渲染 18+ 预设几何图形、渐变、虚线样式、双向箭头端点与投影效果；
->    - `PptxChartElement.tsx`：基于 Apache ECharts (SVG 渲染器) 呈现原生内嵌柱状、折线、面积、饼图、环形与散点图表，并提供轻量缩略图微缩预览模式；
->    - `PptxSlideStage.tsx`：按逻辑 pt 尺寸配合等比 `transform: scale()` 渲染，确保文本框、合并表格、矢量形状与图表在任意窗口下 1:1 零错位，支持 `<mark>` 搜索高亮与全屏红点激光笔；
->    - `PptxGridOverview.tsx`：新增平铺总览视图 (`G` 键)，支持搜索命中与备注标记直观选页。
-> 3. **演播工作台交互与全主题 `--ov-*` 融合 (`PptxViewer.tsx`)**：
->    - 依托 `ResizeObserver` 自动计算舞台适配缩放并支持 `50%~220%` 手动微调，左侧边栏升级为真实实时缩略图；
->    - 新增 `Ctrl+F` 全文与备注搜索高亮跳转、`F5` 全屏演播自动隐藏 HUD（内置计时器与 `L` 键激光笔）、一键复制全文 Markdown、系统级分页 PDF 打印、双语支持与损坏字节流自愈降级提醒横幅；
->    - UI 壳层全面接入 `--ov-*` 语义设计令牌，无缝融合多主题与 VS Code 宿主外观。
-> 4. **全链路自动化测试与门禁覆盖 (`tests/test-pptx-engine.mjs`, `tests/test-pptx-viewer-ui.mjs`, `tests/test-office-operations-matrix.mjs`)**：
->    - 扩充引擎测试至 15 项全覆盖，新增基于 `happy-dom` 的 React 19 组件交互测试套件，并通过所有治理门禁与构建校验。
-
 > [!NOTE] 历史版本归档提示
-> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.42` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。
+> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.46` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。

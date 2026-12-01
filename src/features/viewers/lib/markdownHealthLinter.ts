@@ -10,6 +10,7 @@
  */
 
 import { buildCrossReferenceRegistry, CrossReferenceRegistry } from './markdownCrossReferenceEngine';
+import { iterateMarkdownProseLines } from './markdownAst';
 import { Locale } from '../../../shared/lib/i18n';
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
@@ -85,17 +86,15 @@ export function lintMarkdownHealth(
     };
   }
 
-  const lines = content.split('\n');
   let lastHeadingLevel = 0;
   let counter = 0;
 
-  // 1. 行级别静态检查 (图片、标题、WikiLink、交叉引用)
-  for (let i = 0; i < lines.length; i++) {
+  // 1. 行级别静态检查 (图片、标题、WikiLink、交叉引用) —— 自动跳过代码块、Frontmatter 等非正文区域
+  iterateMarkdownProseLines(content, (line, i) => {
     const lineNum = i + 1;
-    const line = lines[i];
 
     // --- 规则 A: 标题层级跳跃检查 (Heading Hierarchy Skip) ---
-    const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
+    const headingMatch = line.match(/^[ ]{0,3}(#{1,6})[ \t]+(.+)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
       if (lastHeadingLevel > 0 && level > lastHeadingLevel + 1) {
@@ -207,7 +206,7 @@ export function lintMarkdownHealth(
         });
       }
     }
-  }
+  });
 
   // --- 规则 E: 孤立未引用的 \label 标签检查 (Unreferenced Label) ---
   const allRegistered = registry.getAll();

@@ -90,5 +90,22 @@ assert.ok(unresolvedRef, '应检测到未定义的 fig:ghost 引用');
 assert.strictEqual(unresolvedRef.severity, 'error');
 console.log('✅ 交叉引用一致性检查通过');
 
-console.log('🎉 全部 4 组 Markdown 健康度与死链体检单元测试 100% 顺利通过！\n');
+// 5. 代码块内容豁免检查（防止代码块中的 # 注释或示例路径误报健康度告警）
+console.log('--- 测试 5: 代码块豁免防误报检查 ---');
+const codeBlockIgnoredDoc = `
+# 一级标题
+
+\`\`\`markdown
+### 代码块里的三级示例标题（不应触发 H1->H3 断层告警）
+![示例图](./non-existent-example.png)
+\`\`\`
+
+## 二级标题
+`;
+const rep5 = lintMarkdownHealth(codeBlockIgnoredDoc, { files: mockFiles, locale: 'zh-CN' });
+assert.strictEqual(rep5.isHealthy, true, '代码块内的标题跳跃与示例图片路径不应误报为健康度问题');
+assert.strictEqual(rep5.total, 0, '代码块内的内容不应产生任何健康度告警');
+console.log('✅ 代码块豁免防误报检查通过');
+
+console.log('🎉 全部 5 组 Markdown 健康度与死链体检单元测试 100% 顺利通过！\n');
 

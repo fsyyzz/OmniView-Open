@@ -15,15 +15,153 @@ export interface OutlineTreeNode {
 }
 
 /**
- * 提取 Markdown 文本中的标题层级信息
+ * 迭代 Markdown 非代码块源码行（跳过 YAML/TOML Frontmatter、围栏代码块 ``` / ~~~、
+ * 多行 HTML 注释 <!-- ... -->、<pre>...</pre> 与 $$ ... $$ 块级公式），
+ * 为回调提供原始行文本及 0-based 源码行号。
+ */
+export function iterateMarkdownProseLines(
+  content: string,
+  visitor: (line: string, lineIndex: number) => void
+): void {
+  if (!content) return;
+  const lines = content.split(/\r?\n/);
+  const total = lines.length;
+  let startIdx = 0;
+
+  // 1. 跳过文档开头的 YAML (---) / TOML (+++) Frontmatter（仅当存在配对闭合行时）
+  let firstNonEmpty = 0;
+  while (firstNonEmpty < total && lines[firstNonEmpty].replace(/^\uFEFF/, '').trim() === '') {
+    firstNonEmpty++;
+  }
+  if (firstNonEmpty < total) {
+    const opener = lines[firstNonEmpty].replace(/^\uFEFF/, '');
+    if (/^---[ \t]*$/.test(opener) || /^\+\+\+[ \t]*$/.test(opener)) {
+      const isToml = opener.startsWith('+++');
+      const closeRe = isToml ? /^\+\+\+[ \t]*$/ : /^(?:---|\.\.\.)[ \t]*$/;
+      for (let j = firstNonEmpty + 1; j < total; j++) {
+        if (closeRe.test(lines[j])) {
+          startIdx = j + 1;
+          break;
+        }
+      }
+    }
+  }
+
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
+  let inMathBlock = false;
+  let inHtmlComment = false;
+  let inPreBlock = false;
+
+  for (let i = startIdx; i < total; i++) {
+    const rawLine = i === 0 ? lines[i].replace(/^\uFEFF/, '') : lines[i];
+
+    // 2. 围栏代码块内部跳过，直至遇到同类型且长度 >= 起始围栏的闭合行
+    if (fenceChar !== null) {
+      const closeMatch = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(rawLine);
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
+      continue;
+    }
+
+    // 3. 多行 HTML 注释内部跳过
+    if (inHtmlComment) {
+      if (rawLine.includes('-->')) {
+        inHtmlComment = false;
+      }
+      continue;
+    }
+
+    // 4. 多行 HTML <pre> 块内部跳过
+    if (inPreBlock) {
+      if (/<\/pre\s*>/i.test(rawLine)) {
+        inPreBlock = false;
+      }
+      continue;
+    }
+
+    // 5. 多行块级公式 $$ ... $$ 内部跳过
+    if (inMathBlock) {
+      if (/^[ ]{0,3}\$\$[ \t]*$/.test(rawLine)) {
+        inMathBlock = false;
+      }
+      continue;
+    }
+
+    // 检测围栏代码块起始 (CommonMark §4.5: 反引号围栏的 info string 不能包含反引号)
+    const backtickOpen = /^[ ]{0,3}(`{3,})([^`]*)$/.exec(rawLine);
+    if (backtickOpen) {
+      fenceChar = '`';
+      fenceLen = backtickOpen[1].length;
+      continue;
+    }
+    const tildeOpen = /^[ ]{0,3}(~{3,})(.*)$/.exec(rawLine);
+    if (tildeOpen) {
+      fenceChar = '~';
+      fenceLen = tildeOpen[1].length;
+      continue;
+    }
+
+    // 检测多行块级公式 $$ ... $$（仅当后文存在闭合 $$ 时进入跳过状态）
+    if (/^[ ]{0,3}\$\$[ \t]*$/.test(rawLine)) {
+      for (let j = i + 1; j < total; j++) {
+        if (/^[ ]{0,3}\$\$[ \t]*$/.test(lines[j])) {
+          inMathBlock = true;
+          break;
+        }
+      }
+      if (inMathBlock) continue;
+    }
+
+    // 检测多行 HTML 注释 <!-- ... -->（仅当后文存在闭合 --> 时进入跳过状态）
+    if (/^[ ]{0,3}<!--/.test(rawLine) && !rawLine.includes('-->')) {
+      for (let j = i + 1; j < total; j++) {
+        if (lines[j].includes('-->')) {
+          inHtmlComment = true;
+          break;
+        }
+      }
+      if (inHtmlComment) continue;
+    }
+
+    // 检测多行 HTML <pre>...</pre>（仅当后文存在闭合 </pre> 时进入跳过状态）
+    if (/^[ ]{0,3}<pre\b[^>]*>/i.test(rawLine) && !/<\/pre\s*>/i.test(rawLine)) {
+      for (let j = i + 1; j < total; j++) {
+        if (/<\/pre\s*>/i.test(lines[j])) {
+          inPreBlock = true;
+          break;
+        }
+      }
+      if (inPreBlock) continue;
+    }
+
+    visitor(rawLine, i);
+  }
+}
+
+/**
+ * 提取 Markdown 文本中的标题层级信息（自动忽略代码块、Frontmatter、注释与数学块中的 # 文本）
  */
 export function parseMarkdownHeadings(content: string): MarkdownHeading[] {
   if (!content) return [];
-  return content.split(/\r?\n/).flatMap((line, index) => {
-    const match = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
-    return match ? [{ level: match[1].length, text: match[2].replace(/[`*_]/g, ''), index }] : [];
+  const headings: MarkdownHeading[] = [];
+  iterateMarkdownProseLines(content, (line, index) => {
+    const match = /^[ ]{0,3}(#{1,6})[ \t]+(.+?)$/.exec(line);
+    if (!match) return;
+    const rawTitle = match[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').trim();
+    const text = rawTitle.replace(/[`*_]/g, '').trim();
+    if (!text) return;
+    headings.push({
+      level: match[1].length,
+      text,
+      index,
+    });
   });
+  return headings;
 }
+
 
 /**
  * 将扁平标题列表构建为树（同级/降级挂到最近的更浅层父节点下）

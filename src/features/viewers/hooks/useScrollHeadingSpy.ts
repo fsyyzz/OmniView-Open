@@ -29,6 +29,11 @@ export function useScrollHeadingSpy({
   const progressRef = useRef(0);
   const indexRef = useRef(0);
 
+  const collectDomHeadings = (root: HTMLElement): HTMLElement[] =>
+    Array.from(root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')).filter(
+      h => !h.closest?.('.markdown-code-block, pre, .ov-ai-diff-before')
+    );
+
   // headings / 内容变化时刷新标题节点缓存
   useEffect(() => {
     const el = scrollRef.current;
@@ -36,9 +41,7 @@ export function useScrollHeadingSpy({
       headingElsRef.current = [];
       return;
     }
-    headingElsRef.current = Array.from(
-      el.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')
-    );
+    headingElsRef.current = collectDomHeadings(el);
   }, [scrollRef, headings]);
 
   // 监听容器滚动：rAF 合并，进度/索引仅在变化时 setState
@@ -50,9 +53,7 @@ export function useScrollHeadingSpy({
       rafRef.current = null;
       // DOM 晚于 headings 就绪时补刷缓存
       if (headingElsRef.current.length === 0) {
-        headingElsRef.current = Array.from(
-          el.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')
-        );
+        headingElsRef.current = collectDomHeadings(el);
       }
 
       const { scrollTop, scrollHeight, clientHeight } = el;
@@ -111,17 +112,25 @@ export function useScrollHeadingSpy({
     const container = scrollRef.current;
     if (!container) return;
 
-    const allDomHeadings = Array.from(container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'));
+    const allDomHeadings = collectDomHeadings(container);
     let target = allDomHeadings[headingIndex];
 
     const targetHeadingMeta = headings[headingIndex];
-    if (targetHeadingMeta?.text) {
-      const matchText = targetHeadingMeta.text.trim().toLowerCase();
-      const matchedEl = allDomHeadings.find(
-        h => h.textContent?.trim().toLowerCase() === matchText
+    if (targetHeadingMeta) {
+      const targetSourceLine = targetHeadingMeta.index + 1;
+      const lineMatchedEl = allDomHeadings.find(
+        h => Number(h.dataset?.sourceLine || h.getAttribute('data-source-line')) === targetSourceLine
       );
-      if (matchedEl) {
-        target = matchedEl;
+      if (lineMatchedEl) {
+        target = lineMatchedEl;
+      } else if (targetHeadingMeta.text) {
+        const matchText = targetHeadingMeta.text.trim().toLowerCase();
+        const matchedEl = allDomHeadings.find(
+          h => h.textContent?.trim().toLowerCase() === matchText
+        );
+        if (matchedEl) {
+          target = matchedEl;
+        }
       }
     }
 
