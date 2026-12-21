@@ -29,6 +29,8 @@ const SUITE_CONFIG_OVERRIDES = {
   'test-markdown-diagram-dblclick.mjs': { mode: 'node', category: 'diagram' },
   'test-markdown-quick-inserter.mjs': { mode: 'node', category: 'markdown' },
   'test-markdown-outline.mjs': { mode: 'node', category: 'markdown' },
+  'test-markdown-word-count.mjs': { mode: 'node', category: 'markdown' },
+  'test-markdown-block-editor.mjs': { mode: 'node', category: 'markdown' },
   'test-markdown-print-export.mjs': { mode: 'node', category: 'markdown' },
   'test-webview-save-writeback.mjs': { mode: 'node', category: 'markdown' },
   'test-presentation-outline-restore.mjs': { mode: 'node', category: 'markdown' },

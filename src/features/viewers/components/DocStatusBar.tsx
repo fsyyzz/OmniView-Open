@@ -6,8 +6,16 @@ import React from 'react';
 import { Locale, t } from '../../../shared/lib/i18n';
 
 interface DocStatusBarProps {
-  /** 文档字数 */
+  /** 文档总字/词数（CJK 字数 + 英文/数字词数） */
   wordCount: number;
+  /** 可选：中文/CJK 字符数（用于悬浮详情展示） */
+  cjkChars?: number;
+  /** 可选：英文/数字词数（用于悬浮详情展示） */
+  latinWords?: number;
+  /** 可选：正文非空白字符数（用于悬浮详情展示） */
+  charCount?: number;
+  /** 可选：按中英混排精确估算的阅读时间（分钟） */
+  readingMinutes?: number;
   /** 章节数 */
   sectionCount: number;
   /** 阅读进度 0-100 */
@@ -28,14 +36,19 @@ interface DocStatusBarProps {
   locale?: Locale;
 }
 
-/** 估算阅读时间（中文 400字/分钟，英文 250词/分钟） */
+/** 估算阅读时间（中文 400字/分钟，英文 250词/分钟；空文档为 0 分钟） */
 function estimateReadingTime(wordCount: number, locale?: string): number {
+  if (wordCount <= 0) return 0;
   const wpm = locale === 'en-US' ? 250 : 400;
   return Math.max(1, Math.ceil(wordCount / wpm));
 }
 
 export const DocStatusBar: React.FC<DocStatusBarProps> = ({
   wordCount,
+  cjkChars,
+  latinWords,
+  charCount,
+  readingMinutes,
   sectionCount,
   readingProgress,
   activeMatchIndex,
@@ -47,8 +60,17 @@ export const DocStatusBar: React.FC<DocStatusBarProps> = ({
   locale = 'zh-CN',
 }) => {
   const isSearchActive = searchText.trim().length > 0;
-  const readingMin = estimateReadingTime(wordCount, locale);
+  const readingMin =
+    typeof readingMinutes === 'number' ? readingMinutes : estimateReadingTime(wordCount, locale);
   const zoomPct = Math.round(zoom * 100);
+
+  const hasBreakdown =
+    typeof cjkChars === 'number' && typeof latinWords === 'number';
+  const wordCountTooltip = hasBreakdown
+    ? locale === 'en-US'
+      ? `Word count: ${wordCount.toLocaleString()} (CJK: ${cjkChars.toLocaleString()} · Words: ${latinWords.toLocaleString()}${typeof charCount === 'number' ? ` · Chars: ${charCount.toLocaleString()}` : ''})`
+      : `字数统计：${wordCount.toLocaleString()} 词/字（中文/CJK ${cjkChars.toLocaleString()} 字 · 英文/数字 ${latinWords.toLocaleString()} 词${typeof charCount === 'number' ? ` · 正文字符 ${charCount.toLocaleString()}` : ''}）`
+    : undefined;
 
   const widthLabel: Record<string, string> = {
     narrow: locale === 'en-US' ? '720px' : '窄版 720px',
@@ -62,7 +84,7 @@ export const DocStatusBar: React.FC<DocStatusBarProps> = ({
     <div className="doc-status-bar">
       {/* Left: doc stats */}
       <div className="doc-status-left">
-        <span className="doc-status-item">
+        <span className="doc-status-item" title={wordCountTooltip}>
           <span className="doc-status-value">{wordCount.toLocaleString()}</span>
           <span className="doc-status-label">{t('wordsCount', locale)}</span>
         </span>
@@ -72,7 +94,7 @@ export const DocStatusBar: React.FC<DocStatusBarProps> = ({
           <span className="doc-status-label">{t('chapters', locale)}</span>
         </span>
         <span className="doc-status-sep">·</span>
-        <span className="doc-status-item">
+        <span className="doc-status-item" title={t('readingTime', locale)}>
           <span className="doc-status-value">{readingMin}</span>
           <span className="doc-status-label">{t('minutes', locale)}</span>
         </span>

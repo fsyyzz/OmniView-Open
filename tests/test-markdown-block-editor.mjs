@@ -2,8 +2,13 @@
  * Markdown 块级原地专注编辑与块级 CRUD 引擎单元测试套件
  * 覆盖：提取切片、无损替换、智能空行归一化删除、下方克隆、上下插入、上下块交换移动与行号反查
  */
-import assert from 'node:assert/strict';
-import {
+import fs from 'node:fs';
+import path from 'node:path';
+import { setupDomEnvironment, bundleAndLoadTsx, it, reportSummary, assert } from './harness/index.mjs';
+
+setupDomEnvironment();
+
+const {
   extractBlockRawMarkdown,
   replaceBlockRawMarkdown,
   deleteBlockRawMarkdown,
@@ -11,7 +16,31 @@ import {
   insertAdjacentBlockRawMarkdown,
   moveBlockRawMarkdown,
   findBlockBySourceLine,
-} from '../src/features/viewers/lib/markdownBlockEditor.ts';
+  MarkdownBlockActionBar,
+} = await bundleAndLoadTsx(`
+  export {
+    extractBlockRawMarkdown,
+    replaceBlockRawMarkdown,
+    deleteBlockRawMarkdown,
+    duplicateBlockRawMarkdown,
+    insertAdjacentBlockRawMarkdown,
+    moveBlockRawMarkdown,
+    findBlockBySourceLine,
+  } from './src/features/viewers/lib/markdownBlockEditor.ts';
+  export { MarkdownBlockActionBar } from './src/features/viewers/components/drivers/markdown/MarkdownBlockActionBar.tsx';
+`, {
+  external: [
+    'react',
+    'react/jsx-runtime',
+    'react-dom',
+    'react-dom/client',
+    'lucide-react',
+  ],
+});
+
+const React = await import('react');
+const { act } = React;
+const { createRoot } = await import('react-dom/client');
 
 console.log('🧪 开始 Markdown 块级原地编辑与块级 CRUD (Delete/Insert/Duplicate/Move) 单元测试...');
 
@@ -232,28 +261,31 @@ const sampleDoc = [
   console.log('  ✅ 9. MarkdownBlockActionBar 默认二按钮（编辑 + 更多）渐进披露契约测试通过');
 }
 
-// 10. 测试 Markdown 悬浮操作统一全量靠最左侧显示定位契约（杜绝横向到处漂移与位置跳变）
+// 10. 测试 Markdown 悬浮操作最左侧留白槽垂直展示定位契约（绝不覆盖正文内容 + 留足左侧 gutter 空间）
 {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
   const actionBarSource = fs.readFileSync(
     path.resolve(process.cwd(), 'src/features/viewers/components/drivers/markdown/MarkdownBlockActionBar.tsx'),
     'utf8'
   );
   assert.match(
     actionBarSource,
-    /position\s*=\s*'left'/,
-    'MarkdownBlockActionBar 默认对齐位置应为 left'
+    /position\s*=\s*'left-gutter'/,
+    'MarkdownBlockActionBar 默认对齐位置应为 left-gutter（正文左侧留白槽外侧）'
   );
   assert.match(
     actionBarSource,
-    /leftOffsetPx\s*=\s*8/,
-    'MarkdownBlockActionBar 默认左侧固定偏移量应为 8px'
+    /layout\s*=\s*'vertical'/,
+    'MarkdownBlockActionBar 默认布局应为 vertical 垂直排列'
   );
   assert.match(
     actionBarSource,
-    /left:\s*isLeftAligned\s*\?\s*`\$\{effectiveLeftOffsetPx\}px`/,
-    'MarkdownBlockActionBar 应依托 left 属性固定在最左侧渲染'
+    /right:\s*'100%'/,
+    'MarkdownBlockActionBar 应依托 right: 100% 锚定于块级正文外侧左缘，避免遮挡内容'
+  );
+  assert.match(
+    actionBarSource,
+    /paddingRight:\s*`\$\{gutterGapPx\}px`/,
+    'MarkdownBlockActionBar 应通过 paddingRight 搭建隐形悬浮桥，确保鼠标移入左侧操作栏时不丢失 hover'
   );
 
   const viewerSource = fs.readFileSync(
@@ -262,15 +294,124 @@ const sampleDoc = [
   );
   assert.match(
     viewerSource,
-    /<MarkdownBlockActionBar[\s\S]*?position="left"[\s\S]*?leftOffsetPx=\{8\}/,
-    'MarkdownViewer 中渲染的块级悬浮操作胶囊应明确指定 position="left" 与 leftOffsetPx={8}'
+    /<MarkdownBlockActionBar[\s\S]*?position="left-gutter"[\s\S]*?layout="vertical"/,
+    'MarkdownViewer 中渲染的块级悬浮操作栏应明确指定 position="left-gutter" 与 layout="vertical"'
   );
   assert.doesNotMatch(
     viewerSource,
     /computeBlockContentRightOffset\(e\.currentTarget\)/,
     'MarkdownViewer 不应在 onMouseEnter 中计算动态右偏移，彻底杜绝到处跳变'
   );
-  console.log('  ✅ 10. Markdown 悬浮操作全量靠最左侧固定展示契约测试通过');
+
+  const cssSource = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf8');
+  assert.match(
+    cssSource,
+    /padding:\s*16px 24px 48px 38px;/,
+    '紧凑模式下 .markdown-document 必须保留至少 38px 左侧留白槽，确保垂直操作栏不裁剪不覆盖正文'
+  );
+  assert.match(
+    cssSource,
+    /padding-left:\s*clamp\(38px,\s*4vw,\s*56px\)/,
+    'full 宽度模式下 .markdown-document 必须保证至少 38px 左侧留白槽'
+  );
+  console.log('  ✅ 10. Markdown 悬浮操作最左侧留白槽垂直定位契约测试通过');
 }
 
-console.log('🎉 Markdown 块级原地专注编辑与块级 CRUD 引擎全部 10 项测试 100% 通过！');
+// 11. Headless DOM 交互测试：垂直左槽悬浮栏折叠态、向下展开进阶操作与删除确认流
+await it('Headless DOM：MarkdownBlockActionBar 默认渲染垂直左槽二按钮，展开后垂直排列且删除确认流不断裂', async () => {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root;
+  let editCount = 0;
+  let deleteCount = 0;
+
+  await act(async () => {
+    root = createRoot(container);
+    root.render(
+      React.createElement(MarkdownBlockActionBar, {
+        blockId: 'b-test-1',
+        startLine: 12,
+        endLine: 14,
+        canMoveUp: true,
+        canMoveDown: true,
+        locale: 'zh-CN',
+        onEdit: () => {
+          editCount++;
+        },
+        onInsertBelow: () => {},
+        onDuplicate: () => {},
+        onMoveUp: () => {},
+        onMoveDown: () => {},
+        onDelete: () => {
+          deleteCount++;
+        },
+      })
+    );
+  });
+
+  const trigger = container.querySelector('.ov-block-edit-trigger');
+  assert.ok(trigger, '应渲染 .ov-block-edit-trigger 根节点');
+  assert.strictEqual(trigger.getAttribute('data-layout'), 'vertical', '默认 data-layout 应为 vertical');
+  assert.strictEqual(trigger.getAttribute('data-position'), 'left-gutter', '默认 data-position 应为 left-gutter');
+  assert.strictEqual(trigger.style.right, '100%', '应定位在块级左边缘之外 (right: 100%)');
+  assert.strictEqual(trigger.style.paddingRight, '6px', '应包含 6px 隐形悬浮桥 paddingRight');
+
+  const innerRail = trigger.firstElementChild;
+  assert.ok(innerRail?.className.includes('flex-col'), '内层操作条必须采用 flex-col 垂直布局');
+
+  const editBtn = container.querySelector('button[aria-label="Focused Block Edit"]');
+  const moreBtn = container.querySelector('button[aria-label="More Block Actions"]');
+  assert.ok(editBtn && moreBtn, '默认折叠态应渲染编辑与更多两个垂直按钮');
+  assert.strictEqual(
+    container.querySelector('button[aria-label="Delete Block"]'),
+    null,
+    '默认折叠态不应渲染删除按钮'
+  );
+
+  // 点击编辑按钮
+  await act(async () => {
+    editBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
+  assert.strictEqual(editCount, 1, '点击编辑应触发 onEdit');
+
+  // 点击「更多」展开垂直操作项
+  await act(async () => {
+    moreBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
+
+  const insertBtn = container.querySelector('button[aria-label="Insert Block Below"]');
+  const dupBtn = container.querySelector('button[aria-label="Duplicate Block"]');
+  const upBtn = container.querySelector('button[aria-label="Move Block Up"]');
+  const downBtn = container.querySelector('button[aria-label="Move Block Down"]');
+  const delBtn = container.querySelector('button[aria-label="Delete Block"]');
+  const collapseBtn = container.querySelector('button[aria-label="Collapse More Actions"]');
+  assert.ok(
+    insertBtn && dupBtn && upBtn && downBtn && delBtn && collapseBtn,
+    '展开后应在同一垂直栏中显示插入/克隆/上移/下移/删除/收起按钮'
+  );
+  assert.ok(innerRail?.className.includes('flex-col'), '展开后仍保持 flex-col 垂直布局，绝不横向覆盖正文');
+
+  // 点击删除按钮打开锚定确认浮窗（垂直栏保持挂载不断裂）
+  await act(async () => {
+    delBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
+  assert.ok(
+    container.querySelector('button[aria-label="Delete Block"]'),
+    '进入删除确认态时垂直操作栏应保持挂载，避免鼠标骤然失焦'
+  );
+  const confirmDelBtn = container.querySelector('button[aria-label="Confirm Delete Block"]');
+  assert.ok(confirmDelBtn, '应渲染确认删除浮窗按钮');
+
+  await act(async () => {
+    confirmDelBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  });
+  assert.strictEqual(deleteCount, 1, '确认删除后应触发 onDelete');
+
+  await act(async () => {
+    root.unmount();
+  });
+  container.remove();
+});
+
+reportSummary();
+console.log('🎉 Markdown 块级原地专注编辑、垂直左槽悬浮栏与块级 CRUD 引擎全部测试 100% 通过！');

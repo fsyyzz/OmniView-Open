@@ -10,6 +10,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Edit3,
+  MoreVertical,
   MoreHorizontal,
   Plus,
   CopyPlus,
@@ -24,7 +25,7 @@ import type { Locale } from '../../../../../shared/lib/i18n';
 
 /**
  * 测量块级容器内部实际正文或独立视觉盒子的右边界偏移量（仅保留用于兼容旧模式）
- * @deprecated 默认已全面推行左侧固定对齐 (position="left")，避免鼠标移动时横向到处跳变
+ * @deprecated 默认已全面推行最左侧留白槽垂直悬浮条 (position="left-gutter" + layout="vertical")
  */
 export function computeBlockContentRightOffset(
   wrapperEl: HTMLElement | null,
@@ -85,15 +86,22 @@ export function computeBlockContentRightOffset(
   return 8;
 }
 
+export type MarkdownBlockActionBarPosition = 'left-gutter' | 'left' | 'right';
+export type MarkdownBlockActionBarLayout = 'vertical' | 'horizontal';
+
 export interface MarkdownBlockActionBarProps {
   blockId: string;
   startLine: number;
   endLine?: number;
   canMoveUp: boolean;
   canMoveDown: boolean;
-  /** 对齐位置：默认为 'left'（全量固定靠最左侧显示，彻底解决位置漂移跳变） */
-  position?: 'left' | 'right';
-  /** 左侧固定偏移量（单位 px，默认 8px） */
+  /** 对齐位置：默认为 'left-gutter'（固定显示在正文最左侧留白槽，绝不覆盖正文内容） */
+  position?: MarkdownBlockActionBarPosition;
+  /** 排列方向：默认为 'vertical'（垂直紧凑图标条，向下展开更多操作） */
+  layout?: MarkdownBlockActionBarLayout;
+  /** 左侧留白槽与正文左边界的间距（单位 px，默认 6px） */
+  gutterGapPx?: number;
+  /** 左侧内部偏移量（仅当显式使用 position='left' 旧内嵌模式时生效） */
   leftOffsetPx?: number;
   /** 右侧偏移量（仅当 position='right' 兼容旧模式时生效） */
   rightOffsetPx?: number;
@@ -111,7 +119,9 @@ export const MarkdownBlockActionBar: React.FC<MarkdownBlockActionBarProps> = ({
   endLine,
   canMoveUp,
   canMoveDown,
-  position = 'left',
+  position = 'left-gutter',
+  layout = 'vertical',
+  gutterGapPx = 6,
   leftOffsetPx = 8,
   rightOffsetPx = 8,
   locale = 'zh-CN',
@@ -139,12 +149,13 @@ export const MarkdownBlockActionBar: React.FC<MarkdownBlockActionBarProps> = ({
   const lineRangeText =
     endLine && endLine > startLine ? `L${startLine}–L${endLine}` : `L${startLine}`;
 
-  const isLeftAligned = position === 'left';
-  const effectiveLeftOffsetPx = leftOffsetPx;
+  const isVertical = layout === 'vertical';
+  const isLeftGutter = position === 'left-gutter';
+  const isLeftInside = position === 'left';
 
   // 当处于 legacy right 模式时才需要计算 dynamic offset
   const effectiveRightOffsetPx = (() => {
-    if (isLeftAligned) return undefined;
+    if (position !== 'right') return undefined;
     if (!isMoreOpen && !confirmingDelete) return rightOffsetPx;
     const parentWidth = barRef.current?.parentElement?.clientWidth ?? 0;
     if (parentWidth <= 0) return rightOffsetPx;
@@ -153,229 +164,341 @@ export const MarkdownBlockActionBar: React.FC<MarkdownBlockActionBarProps> = ({
     return Math.min(rightOffsetPx, maxSafeRightOffset);
   })();
 
+  // 定位策略：left-gutter 模式以 right: 100% 锚定在块左边缘之外，并通过 paddingRight 搭建隐形悬浮桥防止鼠标移出丢失 hover
+  const wrapperPositionStyle: React.CSSProperties = isLeftGutter
+    ? {
+        right: '100%',
+        top: '0px',
+        paddingRight: `${gutterGapPx}px`,
+      }
+    : isLeftInside
+      ? {
+          left: `${leftOffsetPx}px`,
+          top: '-12px',
+        }
+      : {
+          right: `${effectiveRightOffsetPx}px`,
+          top: '-12px',
+        };
+
+  const actionBtnSizeClass = isVertical
+    ? 'w-6 h-6 flex items-center justify-center rounded-md'
+    : 'p-1 rounded-md';
+
+  const MoreIcon = isVertical ? MoreVertical : MoreHorizontal;
+
   return (
     <div
       ref={barRef}
       data-clipboard-ignore="true"
+      data-layout={layout}
+      data-position={position}
       onMouseLeave={() => {
         if (confirmingDelete) setConfirmingDelete(false);
         if (isMoreOpen) setIsMoreOpen(false);
       }}
       onClick={e => e.stopPropagation()}
       onDoubleClick={e => e.stopPropagation()}
-      style={{
-        left: isLeftAligned ? `${effectiveLeftOffsetPx}px` : undefined,
-        right: !isLeftAligned ? `${effectiveRightOffsetPx}px` : undefined,
-        backgroundColor: 'var(--ov-bg-elevated)',
-        borderColor: 'var(--ov-border)',
-        color: 'var(--ov-text-secondary)',
-        boxShadow: 'var(--ov-shadow)',
-      }}
-      className="ov-block-edit-trigger opacity-0 group-hover/ov-block:opacity-100 focus-within:opacity-100 pointer-events-none group-hover/ov-block:pointer-events-auto focus-within:pointer-events-auto absolute -top-3 z-20 flex items-center gap-0.5 p-0.5 rounded-lg border text-[11px] font-medium transition-all duration-150 select-none"
+      style={wrapperPositionStyle}
+      className="ov-block-edit-trigger ov-block-action-bar no-print opacity-0 group-hover/ov-block:opacity-100 focus-within:opacity-100 pointer-events-none group-hover/ov-block:pointer-events-auto focus-within:pointer-events-auto absolute z-20 transition-all duration-150 select-none"
     >
-      {!confirmingDelete ? (
-        <>
-          {/* 按钮 1：编辑小按钮（主操作） */}
-          <button
-            type="button"
-            data-clipboard-ignore="true"
-            onClick={e => {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsMoreOpen(false);
-              onEdit();
-            }}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer"
-            title={
-              isZh
-                ? `原地专注编辑此块 (${lineRangeText} · Alt+双击)`
-                : `In-place Focused Block Edit (${lineRangeText} · Alt+DoubleClick)`
-            }
-            aria-label="Focused Block Edit"
-          >
-            <Edit3 className="w-3 h-3" />
-            <span>{isZh ? '编辑' : 'Edit'}</span>
-          </button>
-
-          {/* 按钮 2：未展开时仅显示「更多」小按钮；点击「更多」后展开进阶操作项 */}
-          {!isMoreOpen ? (
+      <div
+        style={{
+          backgroundColor: 'var(--ov-bg-elevated)',
+          borderColor: 'var(--ov-border)',
+          color: 'var(--ov-text-secondary)',
+          boxShadow: 'var(--ov-shadow)',
+        }}
+        className={`relative flex ${
+          isVertical ? 'flex-col items-center' : 'flex-row items-center'
+        } gap-0.5 p-0.5 rounded-lg border text-[11px] font-medium`}
+      >
+        {isVertical || !confirmingDelete ? (
+          <>
+            {/* 按钮 1：编辑小按钮（主操作） */}
             <button
               type="button"
               data-clipboard-ignore="true"
               onClick={e => {
                 e.preventDefault();
                 e.stopPropagation();
-                setIsMoreOpen(true);
+                setConfirmingDelete(false);
+                setIsMoreOpen(false);
+                onEdit();
               }}
-              className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer"
-              title={isZh ? '展开更多块操作（插入/克隆/移动/删除）' : 'More Block Actions'}
-              aria-label="More Block Actions"
-              aria-expanded={false}
+              className={
+                isVertical
+                  ? 'w-6 h-6 flex items-center justify-center rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer'
+                  : 'flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer'
+              }
+              title={
+                isZh
+                  ? `原地专注编辑此块 (${lineRangeText} · Alt+双击)`
+                  : `In-place Focused Block Edit (${lineRangeText} · Alt+DoubleClick)`
+              }
+              aria-label="Focused Block Edit"
             >
-              <MoreHorizontal className="w-3.5 h-3.5" />
-              <span>{isZh ? '更多' : 'More'}</span>
+              <Edit3 className={isVertical ? 'w-3.5 h-3.5' : 'w-3 h-3'} />
+              {!isVertical && <span>{isZh ? '编辑' : 'Edit'}</span>}
             </button>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                style={{ backgroundColor: 'var(--ov-border-subtle)' }}
-                className="w-px h-3.5 mx-0.5 shrink-0"
-              />
 
-              {/* 下方插入新块并直接聚焦编辑 */}
+            {/* 按钮 2：未展开时仅显示「更多」小按钮；点击「更多」后向下/向右展开进阶操作项 */}
+            {!isMoreOpen ? (
               <button
                 type="button"
                 data-clipboard-ignore="true"
                 onClick={e => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setIsMoreOpen(false);
-                  onInsertBelow();
+                  setIsMoreOpen(true);
                 }}
-                className="p-1 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer"
-                title={isZh ? '在下方插入新段落并立即编辑' : 'Insert New Block Below & Edit'}
-                aria-label="Insert Block Below"
+                className={
+                  isVertical
+                    ? 'w-6 h-6 flex items-center justify-center rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer'
+                    : 'flex items-center gap-0.5 px-1.5 py-0.5 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer'
+                }
+                title={isZh ? '展开更多块操作（插入/克隆/移动/删除）' : 'More Block Actions'}
+                aria-label="More Block Actions"
+                aria-expanded={false}
               >
-                <Plus className="w-3.5 h-3.5" />
+                <MoreIcon className="w-3.5 h-3.5" />
+                {!isVertical && <span>{isZh ? '更多' : 'More'}</span>}
               </button>
+            ) : (
+              <>
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: 'var(--ov-border-subtle)' }}
+                  className={isVertical ? 'w-3.5 h-px my-0.5 shrink-0' : 'w-px h-3.5 mx-0.5 shrink-0'}
+                />
 
-              {/* 克隆当前块到下方 */}
-              <button
-                type="button"
-                data-clipboard-ignore="true"
-                onClick={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsMoreOpen(false);
-                  onDuplicate();
-                }}
-                className="p-1 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer"
-                title={isZh ? '向下方克隆此块副本' : 'Duplicate Block Below'}
-                aria-label="Duplicate Block"
-              >
-                <CopyPlus className="w-3.5 h-3.5" />
-              </button>
-
-              {/* 上移块 */}
-              {canMoveUp && (
+                {/* 下方插入新块并直接聚焦编辑 */}
                 <button
                   type="button"
                   data-clipboard-ignore="true"
                   onClick={e => {
                     e.preventDefault();
                     e.stopPropagation();
+                    setConfirmingDelete(false);
                     setIsMoreOpen(false);
-                    onMoveUp();
+                    onInsertBelow();
                   }}
-                  className="p-1 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer"
-                  title={isZh ? '与上方相邻块交换位置 (上移)' : 'Move Block Up'}
-                  aria-label="Move Block Up"
+                  className={`${actionBtnSizeClass} hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer`}
+                  title={isZh ? '在下方插入新段落并立即编辑' : 'Insert New Block Below & Edit'}
+                  aria-label="Insert Block Below"
                 >
-                  <ArrowUp className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
-              )}
 
-              {/* 下移块 */}
-              {canMoveDown && (
+                {/* 克隆当前块到下方 */}
                 <button
                   type="button"
                   data-clipboard-ignore="true"
                   onClick={e => {
                     e.preventDefault();
                     e.stopPropagation();
+                    setConfirmingDelete(false);
                     setIsMoreOpen(false);
-                    onMoveDown();
+                    onDuplicate();
                   }}
-                  className="p-1 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer"
-                  title={isZh ? '与下方相邻块交换位置 (下移)' : 'Move Block Down'}
-                  aria-label="Move Block Down"
+                  className={`${actionBtnSizeClass} hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer`}
+                  title={isZh ? '向下方克隆此块副本' : 'Duplicate Block Below'}
+                  aria-label="Duplicate Block"
                 >
-                  <ArrowDown className="w-3.5 h-3.5" />
+                  <CopyPlus className="w-3.5 h-3.5" />
                 </button>
-              )}
 
-              {/* 删除此块（触发行内防误触确认） */}
-              <button
-                type="button"
-                data-clipboard-ignore="true"
-                onClick={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setConfirmingDelete(true);
-                }}
-                className="p-1 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-danger,#ef4444)] transition-colors cursor-pointer"
-                title={isZh ? `删除此块 (${lineRangeText})` : `Delete Block (${lineRangeText})`}
-                aria-label="Delete Block"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+                {/* 上移块 */}
+                {canMoveUp && (
+                  <button
+                    type="button"
+                    data-clipboard-ignore="true"
+                    onClick={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setConfirmingDelete(false);
+                      setIsMoreOpen(false);
+                      onMoveUp();
+                    }}
+                    className={`${actionBtnSizeClass} hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer`}
+                    title={isZh ? '与上方相邻块交换位置 (上移)' : 'Move Block Up'}
+                    aria-label="Move Block Up"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
-              {/* 收起更多操作按钮 */}
-              <button
-                type="button"
-                data-clipboard-ignore="true"
-                onClick={e => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setIsMoreOpen(false);
-                }}
-                style={{ color: 'var(--ov-text-muted)' }}
-                className="p-1 rounded-md hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-text)] transition-colors cursor-pointer"
-                title={isZh ? '收起更多操作' : 'Collapse More Actions'}
-                aria-label="Collapse More Actions"
-                aria-expanded={true}
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </>
-          )}
-        </>
-      ) : (
-        /* 行内二次确认态 */
-        <div className="flex items-center gap-1 px-1.5 py-0.5">
-          <span
-            style={{ color: 'var(--ov-danger, #ef4444)' }}
-            className="text-[11px] font-semibold"
-          >
-            {isZh ? `确认删除 ${lineRangeText}？` : `Delete ${lineRangeText}?`}
-          </span>
-          <button
-            type="button"
-            data-clipboard-ignore="true"
-            onClick={e => {
-              e.preventDefault();
-              e.stopPropagation();
-              setConfirmingDelete(false);
-              setIsMoreOpen(false);
-              onDelete();
-            }}
-            style={{
-              backgroundColor: 'var(--ov-danger, #ef4444)',
-              color: 'var(--ov-text-on-accent, #ffffff)',
-            }}
-            className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer"
-            title={isZh ? '确认立即删除（支持撤销）' : 'Confirm Delete (Undo available)'}
-          >
-            <Check className="w-3 h-3" />
-            <span>{isZh ? '删除' : 'Confirm'}</span>
-          </button>
-          <button
-            type="button"
-            data-clipboard-ignore="true"
-            onClick={e => {
-              e.preventDefault();
-              e.stopPropagation();
-              setConfirmingDelete(false);
-            }}
-            style={{ color: 'var(--ov-text-muted)' }}
-            className="p-0.5 rounded hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-text)] transition-colors cursor-pointer"
-            title={isZh ? '取消删除' : 'Cancel'}
-          >
-            <X className="w-3 h-3" />
-          </button>
-        </div>
-      )}
+                {/* 下移块 */}
+                {canMoveDown && (
+                  <button
+                    type="button"
+                    data-clipboard-ignore="true"
+                    onClick={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setConfirmingDelete(false);
+                      setIsMoreOpen(false);
+                      onMoveDown();
+                    }}
+                    className={`${actionBtnSizeClass} hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-accent)] transition-colors cursor-pointer`}
+                    title={isZh ? '与下方相邻块交换位置 (下移)' : 'Move Block Down'}
+                    aria-label="Move Block Down"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* 删除此块（触发防误触确认） */}
+                <button
+                  type="button"
+                  data-clipboard-ignore="true"
+                  onClick={e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setConfirmingDelete(prev => !prev);
+                  }}
+                  style={
+                    confirmingDelete
+                      ? {
+                          color: 'var(--ov-danger, #ef4444)',
+                          backgroundColor: 'var(--ov-surface-header)',
+                        }
+                      : undefined
+                  }
+                  className={`${actionBtnSizeClass} hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-danger,#ef4444)] transition-colors cursor-pointer`}
+                  title={isZh ? `删除此块 (${lineRangeText})` : `Delete Block (${lineRangeText})`}
+                  aria-label="Delete Block"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+
+                {/* 收起更多操作按钮 */}
+                <button
+                  type="button"
+                  data-clipboard-ignore="true"
+                  onClick={e => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setConfirmingDelete(false);
+                    setIsMoreOpen(false);
+                  }}
+                  style={{ color: 'var(--ov-text-muted)' }}
+                  className={`${actionBtnSizeClass} hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-text)] transition-colors cursor-pointer`}
+                  title={isZh ? '收起更多操作' : 'Collapse More Actions'}
+                  aria-label="Collapse More Actions"
+                  aria-expanded={true}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </>
+            )}
+
+            {/* 垂直模式下的行内二次确认浮窗（紧邻删除按钮锚定，保持垂直栏不断裂不丢失 hover） */}
+            {isVertical && confirmingDelete && (
+              <div className="absolute bottom-0 left-full pl-1.5 z-30">
+                <div
+                  style={{
+                    backgroundColor: 'var(--ov-bg-elevated)',
+                    borderColor: 'var(--ov-border)',
+                    color: 'var(--ov-text)',
+                    boxShadow: 'var(--ov-shadow)',
+                  }}
+                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg border whitespace-nowrap"
+                >
+                  <span
+                    style={{ color: 'var(--ov-danger, #ef4444)' }}
+                    className="text-[11px] font-semibold"
+                  >
+                    {isZh ? `确认删除 ${lineRangeText}？` : `Delete ${lineRangeText}?`}
+                  </span>
+                  <button
+                    type="button"
+                    data-clipboard-ignore="true"
+                    onClick={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setConfirmingDelete(false);
+                      setIsMoreOpen(false);
+                      onDelete();
+                    }}
+                    style={{
+                      backgroundColor: 'var(--ov-danger, #ef4444)',
+                      color: 'var(--ov-text-on-accent, #ffffff)',
+                    }}
+                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                    title={isZh ? '确认立即删除（支持撤销）' : 'Confirm Delete (Undo available)'}
+                    aria-label="Confirm Delete Block"
+                  >
+                    <Check className="w-3 h-3" />
+                    <span>{isZh ? '删除' : 'Confirm'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-clipboard-ignore="true"
+                    onClick={e => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setConfirmingDelete(false);
+                    }}
+                    style={{ color: 'var(--ov-text-muted)' }}
+                    className="p-0.5 rounded hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-text)] transition-colors cursor-pointer"
+                    title={isZh ? '取消删除' : 'Cancel'}
+                    aria-label="Cancel Delete Block"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          /* 水平兼容模式下的行内二次确认态 */
+          <div className="flex items-center gap-1 px-1.5 py-0.5 whitespace-nowrap">
+            <span
+              style={{ color: 'var(--ov-danger, #ef4444)' }}
+              className="text-[11px] font-semibold"
+            >
+              {isZh ? `确认删除 ${lineRangeText}？` : `Delete ${lineRangeText}?`}
+            </span>
+            <button
+              type="button"
+              data-clipboard-ignore="true"
+              onClick={e => {
+                e.preventDefault();
+                e.stopPropagation();
+                setConfirmingDelete(false);
+                setIsMoreOpen(false);
+                onDelete();
+              }}
+              style={{
+                backgroundColor: 'var(--ov-danger, #ef4444)',
+                color: 'var(--ov-text-on-accent, #ffffff)',
+              }}
+              className="flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+              title={isZh ? '确认立即删除（支持撤销）' : 'Confirm Delete (Undo available)'}
+              aria-label="Confirm Delete Block"
+            >
+              <Check className="w-3 h-3" />
+              <span>{isZh ? '删除' : 'Confirm'}</span>
+            </button>
+            <button
+              type="button"
+              data-clipboard-ignore="true"
+              onClick={e => {
+                e.preventDefault();
+                e.stopPropagation();
+                setConfirmingDelete(false);
+              }}
+              style={{ color: 'var(--ov-text-muted)' }}
+              className="p-0.5 rounded hover:bg-[var(--ov-surface-header)] hover:text-[var(--ov-text)] transition-colors cursor-pointer"
+              title={isZh ? '取消删除' : 'Cancel'}
+              aria-label="Cancel Delete Block"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

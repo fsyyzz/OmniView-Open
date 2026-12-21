@@ -1111,7 +1111,7 @@ body.vscode-high-contrast-light[data-theme="system"] {
 .markdown-document[data-width="full"] {
   max-width: min(96vw, 1680px) !important;
   width: 100% !important;
-  padding-left: clamp(24px, 4vw, 56px) !important;
+  padding-left: clamp(38px, 4vw, 56px) !important;
   padding-right: clamp(24px, 4vw, 56px) !important;
 }
 
@@ -1670,10 +1670,10 @@ ul.ov-task-list {
    Density Modes (紧凑度排版系统)
    ========================================================= */
 
-/* 极致紧凑模式 (Compact): 收紧边距、字号与图表间距，最大化信息承载密度 */
+/* 极致紧凑模式 (Compact): 收紧边距、字号与图表间距，最大化信息承载密度（保留左侧 38px 悬浮操作留白槽） */
 [data-density="compact"] .markdown-document,
 .density-compact.markdown-document {
-  padding: 16px 24px 48px;
+  padding: 16px 24px 48px 38px;
   font-size: var(--ov-font-size, 13.5px);
   line-height: 1.55;
 }
@@ -2907,7 +2907,7 @@ svg.markmap .markmap-foreign a {
   .markdown-tool-button span, .markdown-zoom-label { display: none; }
   .markdown-search-box input { width: 72px; }
   .markdown-outline { flex-basis: 188px; }
-  .markdown-document { padding: 24px 16px 48px; font-size: 14.5px; }
+  .markdown-document { padding: 24px 16px 48px 38px; font-size: 14.5px; }
   .markdown-content h1 { font-size: 24px; }
   .markdown-content h2 { font-size: 19px; }
   .markdown-code-block, .markdown-diagram { margin-left: -4px; margin-right: -4px; }

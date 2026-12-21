@@ -1651,15 +1651,16 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               }
             }}
           >
-            {/* 块最左侧固定渐进式悬浮动作胶囊 (统一靠最左侧显示，彻底杜绝到处跳变) */}
+            {/* 块最左侧垂直悬浮操作栏 (固定于正文左侧留白槽，绝不覆盖段落内容) */}
             <MarkdownBlockActionBar
               blockId={block.id}
               startLine={block.startLine!}
               endLine={block.endLine}
               canMoveUp={Boolean(prevEditableBlock)}
               canMoveDown={Boolean(nextEditableBlock)}
-              position="left"
-              leftOffsetPx={8}
+              position="left-gutter"
+              layout="vertical"
+              gutterGapPx={6}
               locale={locale}
               onEdit={() => {
                 window.getSelection()?.removeAllRanges();

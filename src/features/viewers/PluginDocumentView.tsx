@@ -6,7 +6,7 @@ import { FileItem, ThemeId, DensityMode, ViewMode, OutlinePosition, OutlineDispl
 import { ViewerRenderer, getDriverIdForFile } from './ViewerRenderer';
 import { loadStoredSettings, saveStoredSettings } from '../../shared/lib/settingsStorage';
 import { VsCodeApi } from '../../shared/lib/vscode';
-import { parseMarkdownHeadings, extractSectionContent } from './lib/markdownAst';
+import { parseMarkdownHeadings, extractSectionContent, computeMarkdownStats } from './lib/markdownAst';
 import { exportToWordDocument, exportToPortableHtml, buildPortableHtml } from './lib/exportEngine';
 import { requestPrintHtml } from '../../shared/lib/printBridge';
 import { useScrollHeadingSpy } from './hooks/useScrollHeadingSpy';
@@ -323,8 +323,9 @@ const MarkdownPluginView: React.FC<{
     saveStoredLocale(newLocale);
   };
 
-  // Parse headings with AST helper based on live documentContent
+  // Parse headings & accurate CJK+Latin word stats from live documentContent
   const headings = useMemo(() => parseMarkdownHeadings(documentContent), [documentContent]);
+  const docStats = useMemo(() => computeMarkdownStats(documentContent), [documentContent]);
 
   // Filtered headings by level
   const filteredHeadings = useMemo(() => {
@@ -761,7 +762,7 @@ const MarkdownPluginView: React.FC<{
   }, [vscode, file?.path]);
 
   const currentHeading = headings?.[activeHeadingIndex];
-  const fileWordCount = Math.max(1, (file?.content || '').trim().split(/\s+/).filter(Boolean).length || 1);
+  const fileWordCount = docStats.wordCount;
   const activeDriverId = activeFile ? getDriverIdForFile(activeFile) : 'markdown';
   const isMarkdown = activeDriverId === 'markdown';
 
@@ -877,7 +878,7 @@ const MarkdownPluginView: React.FC<{
         copied={copied}
         copiedSection={copiedSection}
         copiedRich={copiedRich}
-        fileCharCount={documentContent?.length ?? 0}
+        fileCharCount={docStats.charCount}
         fileWordCount={fileWordCount}
         isVisible={toolbarVisible}
         onMouseEnter={() => setToolbarVisible(true)}
@@ -1007,7 +1008,11 @@ const MarkdownPluginView: React.FC<{
       {/* Bottom Status Bar */}
       {!presentationMode && (
       <DocStatusBar
-        wordCount={fileWordCount}
+        wordCount={docStats.wordCount}
+        cjkChars={docStats.cjkChars}
+        latinWords={docStats.latinWords}
+        charCount={docStats.charCount}
+        readingMinutes={docStats.readingMinutes}
         sectionCount={headings?.length ?? 0}
         readingProgress={readingProgress}
         activeMatchIndex={activeMatchIndex}

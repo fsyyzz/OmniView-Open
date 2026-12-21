@@ -8,7 +8,22 @@
 
 ---
 
-## [1.4.57] - 2026-11-30 (当前最新发布)
+## [1.4.58] - 2026-12-20 (当前最新发布)
+
+> [!TIP] v1.4.58 核心修复亮点
+> **Markdown 段落悬浮操作栏垂直左槽重构（绝不遮挡正文）与底部状态栏字数/阅读时间精确统计全面上线**：
+> 1. **Markdown 块级悬浮操作栏垂直左槽重构 (`MarkdownBlockActionBar.tsx`, `MarkdownViewer.tsx`, `src/index.css`)**：
+>    - 将段落与块级元素悬浮操作条由正文左上角内嵌横向排列重构为**垂直紧凑图标栏 (`layout="vertical"`)**，并以 `right: 100%`（`position="left-gutter"`）锚定至正文最左侧留白槽之外，搭配 `6px` 隐形悬浮过渡桥防止鼠标移入按钮时闪烁消失；
+>    - 展开「更多」（上方/下方插入、克隆、上移、下移、删除）时沿左侧垂直向下舒展，进入删除确认态时保持垂直栏挂载并在旁侧锚定确认浮窗不断裂；同步保障 `compact` 紧凑模式、`full` 全宽模式与 `< 700px` 窄屏至少保留 `38px` 左侧留白槽，彻底杜绝遮挡或裁切正文。
+> 2. **Markdown 底部状态栏字数与阅读时间精确统计 (`markdownAst.ts`, `DocStatusBar.tsx`, `PluginDocumentView.tsx`)**：
+>    - 新增 `computeMarkdownStats` 纯函数统计引擎，精准支持中/日/韩 (CJK) 按字计数与英文/数字按词计数（混合文本不粘连），按中文 `400 字/分` + 英文 `250 词/分` 混合估算阅读时间；
+>    - 自动剥离 YAML/TOML Frontmatter、HTML 注释/标签、内联 `<svg>/<style>/<script>`、图表/公式围栏块 (`mermaid`/`plantuml`/`echarts`/`svg`/`math` 等)、图片与 Base64 DataURI、链接 URL（保留锚文本）、表格分隔线及 Callout 指令；实时联动 `documentContent` 编辑态更新，空文档或仅元数据文档准确返回 `0 字 / 0 分钟`，悬停底部字数展示中英文与正文字符明细。
+> 3. **自动化回归与 Headless DOM 测试覆盖 (`tests/test-markdown-block-editor.mjs`, `tests/test-markdown-word-count.mjs`)**：
+>    - 补充基于 `happy-dom` + React 19 的垂直左槽悬浮栏交互测试与多语种/噪声剥离字数统计回归套件。
+
+---
+
+## [1.4.57] - 2026-11-30
 
 > [!TIP] v1.4.57 核心修复亮点
 > **彻底修复 Markdown 渲染中代码块内 `#` 注释/示例标题误进入目录大纲的问题**：
@@ -145,25 +160,5 @@
 >    - 在 `PptxViewer.tsx` 放映模式下新增右上角常驻轻量「退出放映 (`Esc`)」按钮（依托 `--ov-*` 主题令牌），彻底避免底部 HUD 自动隐藏后用户找不到退出入口；
 >    - 在 `tests/test-pptx-viewer-ui.mjs` 补充 VS Code Webview 拦截 `requestFullscreen` 场景下的 Headless DOM 回归测试。
 
----
-
-## [1.4.47] - 2026-11-16
-
-> [!TIP] v1.4.47 核心升级亮点
-> **Word (`.docx`) 渲染引擎与阅读工作台全面深度优化：盒模型缩放、语义化暗夜护眼主题、长表跨页表头重复与全链路工程打磨**：
-> 1. **缩放与视口盒模型重构 (`DocxViewer.tsx`)**：
->    - 依托 `ResizeObserver` 动态测量自然文档尺寸与滚动视口宽度，以真实 `scale` 占位外框消除大倍率下的左右裁切与缩小时的底部大块留白；
->    - 新增 **「适宽 (Fit Width)」** 模式与 `Ctrl + 滚轮` 平滑缩放，支持流式 / A4 分页模式无缝切换（自动保持阅读滚动比例与搜索高亮状态）。
-> 2. **语义化纸张主题与样式隔离 (`DocxViewer.tsx`, `docxEngine.ts`)**：
->    - 废除全容器 `filter: invert()` 暴力反色与强制覆盖正文字体颜色的规则，基于 `data-paper-theme` 提供原纸、羊皮纸与暗夜三大语义纸张，完整保留嵌入插图、图表原彩与原有标题强调色；
->    - 通过 `renderAsync` 第三参数传入独立隔离的 `styleContainer`，彻底防止多标签页打开不同 `.docx` 时样式污染全局 `document.head`（并同步注入系统级打印管道）。
-> 3. **智能分页、纯 TS 元数据解析与富媒体交互 (`docxPaginationEngine.ts`, `docxMarkdownConverter.ts`, `DocxTocSidebar.tsx`)**：
->    - `docxPaginationEngine.ts` 新增超长表格跨页按 `<tr>` 拆分并在续页自动重复表头行 (`<th>` / `<thead>`)；
->    - `docxEngine.ts` 使用纯 TS XML AST 解析器替换正则提取 `core.xml`/`app.xml` 元数据，精确解码 XML 实体与 CDATA，并扩展自愈降级 `role="alert"` 告警横幅；
->    - 文档内点击任意插图即可呼出 `LightboxModal` 全屏大图切换浏览；新增全屏沉浸自动隐藏 HUD、`docxDomToMarkdown` 对修订痕迹 (`<del>`/`<ins>`)、高亮 (`<mark>`)、任务复选框与公式的支持；
->    - `DocxViewer` 与 `DocxTocSidebar` 全面接入 `--ov-*` 语义设计令牌与完整 `zh-CN` / `en-US` 双语本地化。
-> 4. **全链路自动化测试与门禁覆盖 (`tests/test-docx-*.mjs`)**：
->    - 扩充引擎、分页、Markdown 转换测试，新增 `tests/test-docx-viewer-ui.mjs` Headless DOM React 19 组件交互测试套件，并通过所有工程门禁与构建校验。
-
 > [!NOTE] 历史版本归档提示
-> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.46` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。
+> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.47` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。

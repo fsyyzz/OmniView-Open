@@ -141,6 +141,242 @@ export function iterateMarkdownProseLines(
   }
 }
 
+export interface MarkdownDocumentStats {
+  /** 总字/词数（CJK 字符数 + 拉丁/数字词数） */
+  wordCount: number;
+  /** 中日韩 (CJK) 字符数 */
+  cjkChars: number;
+  /** 英文/拉丁字母/数字词数 */
+  latinWords: number;
+  /** 正文非空白字符数（去除 Frontmatter、图片/链接 URL、HTML 标签与图表 DSL） */
+  charCount: number;
+  /** 原始源码总字符数 */
+  rawCharCount: number;
+  /** 预计阅读时间（分钟，中文 400 字/分 + 英文 250 词/分，空文档为 0） */
+  readingMinutes: number;
+}
+
+const DIAGRAM_OR_VISUAL_FENCE_LANGS = new Set([
+  'mermaid',
+  'plantuml',
+  'puml',
+  'dot',
+  'graphviz',
+  'svg',
+  'echarts',
+  'chart',
+  'excalidraw',
+  'domainstory',
+  'ddd',
+  'dst',
+  'egn',
+  'markmap',
+  'mindmap',
+  'mm',
+  'km',
+  'math',
+  'katex',
+  'latex',
+]);
+
+function isVisualFenceLanguage(infoString: string): boolean {
+  const primary = infoString.trim().split(/\s+/)[0]?.toLowerCase() || '';
+  if (!primary) return false;
+  if (DIAGRAM_OR_VISUAL_FENCE_LANGS.has(primary)) return true;
+  return primary.startsWith('echarts:') || primary.startsWith('echarts-');
+}
+
+/**
+ * 计算 Markdown 文档的精确字数、字符数与预计阅读时间：
+ * - 支持中/日/韩 (CJK) 按字计数 + 英文/数字按词计数（混合文本不粘连）
+ * - 自动过滤 YAML/TOML Frontmatter、HTML 注释、内联 <svg>/<style>/<script>、
+ *   图表/公式围栏块 (Mermaid/PlantUML/SVG/ECharts/Graphviz/Math 等)、
+ *   图片语法与 Base64 DataURI、链接目标 URL、表格分隔线与纯排版符号
+ * - 空文档或仅含元数据/空白时返回 0，绝不虚报为 1
+ */
+export function computeMarkdownStats(content: string): MarkdownDocumentStats {
+  const rawCharCount = content ? content.length : 0;
+  if (!content || !content.trim()) {
+    return {
+      wordCount: 0,
+      cjkChars: 0,
+      latinWords: 0,
+      charCount: 0,
+      rawCharCount,
+      readingMinutes: 0,
+    };
+  }
+
+  const lines = content.split(/\r?\n/);
+  const total = lines.length;
+  let startIdx = 0;
+
+  // 1. 跳过文档开头的 YAML (---) / TOML (+++) Frontmatter（仅当存在配对闭合行时）
+  let firstNonEmpty = 0;
+  while (firstNonEmpty < total && lines[firstNonEmpty].replace(/^\uFEFF/, '').trim() === '') {
+    firstNonEmpty++;
+  }
+  if (firstNonEmpty < total) {
+    const opener = lines[firstNonEmpty].replace(/^\uFEFF/, '');
+    if (/^---[ \t]*$/.test(opener) || /^\+\+\+[ \t]*$/.test(opener)) {
+      const isToml = opener.startsWith('+++');
+      const closeRe = isToml ? /^\+\+\+[ \t]*$/ : /^(?:---|\.\.\.)[ \t]*$/;
+      for (let j = firstNonEmpty + 1; j < total; j++) {
+        if (closeRe.test(lines[j])) {
+          startIdx = j + 1;
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. 逐行过滤围栏代码块边界、图表/公式块、块级公式 $$...$$、表格分隔线与链接引用定义
+  const proseLines: string[] = [];
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
+  let skipCurrentFence = false;
+  let inMathBlock = false;
+
+  for (let i = startIdx; i < total; i++) {
+    const rawLine = i === 0 ? lines[i].replace(/^\uFEFF/, '') : lines[i];
+
+    if (fenceChar !== null) {
+      const closeMatch = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(rawLine);
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+        skipCurrentFence = false;
+        continue;
+      }
+      if (!skipCurrentFence) {
+        proseLines.push(rawLine);
+      }
+      continue;
+    }
+
+    if (inMathBlock) {
+      if (/^[ ]{0,3}\$\$[ \t]*$/.test(rawLine)) {
+        inMathBlock = false;
+      }
+      continue;
+    }
+
+    const backtickOpen = /^[ ]{0,3}(`{3,})([^`]*)$/.exec(rawLine);
+    if (backtickOpen) {
+      fenceChar = '`';
+      fenceLen = backtickOpen[1].length;
+      skipCurrentFence = isVisualFenceLanguage(backtickOpen[2] || '');
+      continue;
+    }
+    const tildeOpen = /^[ ]{0,3}(~{3,})(.*)$/.exec(rawLine);
+    if (tildeOpen) {
+      fenceChar = '~';
+      fenceLen = tildeOpen[1].length;
+      skipCurrentFence = isVisualFenceLanguage(tildeOpen[2] || '');
+      continue;
+    }
+
+    if (/^[ ]{0,3}\$\$[ \t]*$/.test(rawLine)) {
+      for (let j = i + 1; j < total; j++) {
+        if (/^[ ]{0,3}\$\$[ \t]*$/.test(lines[j])) {
+          inMathBlock = true;
+          break;
+        }
+      }
+      if (inMathBlock) continue;
+    }
+
+    // 跳过 Markdown 表格对齐分隔行 (| --- | / | --- | :---: | ---: | / --- | ---)
+    if (
+      /^[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+(?:\|[ \t]*)?$/.test(rawLine) ||
+      /^[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+$/.test(rawLine)
+    ) {
+      continue;
+    }
+    // 跳过水平分隔线 (--- / *** / ___)
+    if (/^[ ]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(rawLine)) {
+      continue;
+    }
+    // 跳过引用式链接定义 ([id]: https://...)，但保留脚注定义 ([^1]: 脚注文本)
+    if (/^[ ]{0,3}\[(?!\^)[^\]]+\]:[ \t]+\S+/.test(rawLine)) {
+      continue;
+    }
+
+    // 剥离行首块级语法标记（标题 #、引用 >、Callout 指令 [!NOTE]、列表符号与任务复选框、脚注定义前缀）
+    const cleanedLine = rawLine
+      .replace(/^[ ]{0,3}(?:>[ \t]*)+/, '')
+      .replace(/^\[![a-zA-Z0-9_-]+(?:[:\s][^\]]*)?\][+-]?[ \t]*/, '')
+      .replace(/^[ ]{0,3}#{1,6}[ \t]+/, '')
+      .replace(/[ \t]+#+[ \t]*$/, '')
+      .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/, '')
+      .replace(/^[ ]{0,3}\[\^[^\]]+\]:[ \t]*/, '');
+
+    proseLines.push(cleanedLine);
+  }
+
+  let text = proseLines.join('\n');
+
+  // 3. 剥离 HTML 注释、内联 <svg>/<style>/<script> 块与单行 HTML 标签
+  text = text
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(svg|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<\/?[a-zA-Z][^>]*>/g, ' ');
+
+  // 4. 剥离图片语法、Wiki 嵌入、链接 URL（保留可读文本）与脚注引用标记
+  text = text
+    // Obsidian 图片/文件嵌入 ![[target|alias]]
+    .replace(/!\[\[[^\]]+\]\]/g, ' ')
+    // Obsidian WikiLink [[target|alias]] 或 [[target#heading]] -> 保留展示文本
+    .replace(/\[\[([^\]]+)\]\]/g, (_m, inner: string) => {
+      const pipeIdx = inner.indexOf('|');
+      if (pipeIdx >= 0) return ` ${inner.slice(pipeIdx + 1).trim()} `;
+      const hashIdx = inner.indexOf('#');
+      if (hashIdx >= 0) {
+        const before = inner.slice(0, hashIdx).trim();
+        const after = inner.slice(hashIdx + 1).trim();
+        return ` ${before || after} `;
+      }
+      return ` ${inner.trim()} `;
+    })
+    // Markdown 图片 ![alt](url "title") 与引用式图片 ![alt][ref]
+    .replace(/!\[[^\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, ' ')
+    .replace(/!\[[^\]]*\]\[[^\]]*\]/g, ' ')
+    // Markdown 链接 [text](url "title") 与引用式链接 [text][ref] -> 保留可读锚文本
+    .replace(/\[([^\]]+)\]\((?:[^()\n]|\([^()\n]*\))*\)/g, ' $1 ')
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, ' $1 ')
+    // 脚注引用 [^1]
+    .replace(/\[\^[^\]]+\]/g, ' ')
+    // 行内 Markdown 装饰符与表格竖线（剥离强调下划线但保留 snake_case 标识符内部下划线）
+    .replace(/[*~`|]/g, ' ')
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, ' ');
+
+  // 5. 统计正文非空白字符数
+  const charCount = text.replace(/\s+/g, '').length;
+
+  // 6. 精确分别统计 CJK 字符（汉字/假名/谚文）与拉丁/数字词
+  const cjkRegex = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}/gu;
+  const cjkMatches = text.match(cjkRegex);
+  const cjkChars = cjkMatches ? cjkMatches.length : 0;
+
+  // 将 CJK 字符替换为空格，确保 "使用React和TypeScript" 中的 React 与 TypeScript 不粘连
+  const withoutCjk = text.replace(cjkRegex, ' ');
+  const latinMatches = withoutCjk.match(/[\p{L}\p{N}]+(?:['’._-][\p{L}\p{N}]+)*/gu);
+  const latinWords = latinMatches ? latinMatches.length : 0;
+
+  const wordCount = cjkChars + latinWords;
+  const readingMinutes =
+    wordCount === 0 ? 0 : Math.max(1, Math.ceil(cjkChars / 400 + latinWords / 250));
+
+  return {
+    wordCount,
+    cjkChars,
+    latinWords,
+    charCount,
+    rawCharCount,
+    readingMinutes,
+  };
+}
+
 /**
  * 提取 Markdown 文本中的标题层级信息（自动忽略代码块、Frontmatter、注释与数学块中的 # 文本）
  */
