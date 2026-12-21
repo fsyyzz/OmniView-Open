@@ -418,14 +418,23 @@ const MarkdownPluginView: React.FC<{
 
   const eagerMountBlocks = Boolean(searchText.trim()) || printEagerMount || presentationMode;
 
+  const handlePrintRef = useRef(handlePrint);
+  handlePrintRef.current = handlePrint;
+
   useEffect(() => {
     const onBeforePrint = () => setPrintEagerMount(true);
     const onAfterPrint = () => setPrintEagerMount(false);
+    const onRequestPrint = (event: Event) => {
+      event.preventDefault();
+      handlePrintRef.current();
+    };
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
+    window.addEventListener('ov-request-print', onRequestPrint);
     return () => {
       window.removeEventListener('beforeprint', onBeforePrint);
       window.removeEventListener('afterprint', onAfterPrint);
+      window.removeEventListener('ov-request-print', onRequestPrint);
     };
   }, []);
 

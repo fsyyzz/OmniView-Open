@@ -46,6 +46,7 @@ interface PlantUmlBlockProps {
   onCopy: () => void;
   onOpenSourceAtLine?: (line: number) => void;
   externalFile?: string;
+  eagerLoad?: boolean;
   locale?: Locale;
 }
 
@@ -70,6 +71,7 @@ export const PlantUmlBlock: React.FC<PlantUmlBlockProps> = ({
   onCopy,
   onOpenSourceAtLine,
   externalFile,
+  eagerLoad = false,
   locale = 'zh-CN',
 }) => {
   const [hasError, setHasError] = React.useState<boolean>(false);
@@ -383,7 +385,7 @@ export const PlantUmlBlock: React.FC<PlantUmlBlockProps> = ({
                 src={effectiveImgSrc}
                 alt="PlantUML Diagram"
                 className="max-w-full h-auto max-h-[550px] object-contain rounded shadow-xs p-1.5"
-                loading="lazy"
+                loading={eagerLoad ? 'eager' : 'lazy'}
                 onLoad={handleRemoteSvgLoad}
                 onError={() => {
                   if (!cachedSvg) {

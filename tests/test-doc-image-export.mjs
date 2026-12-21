@@ -378,6 +378,146 @@ try {
   assert.equal(dataTable.getAttribute('border'), '1', '普通数据表格仍应设置 border="1"');
 
   console.log('✅ 8. buildWordDocumentHtml 代码块行号与代码逐行对齐验证通过');
+
+  console.log('\n--- 测试 9: 外部挂载图形 (.doc / HTML) 导出：角标剥离 + 节点映射防错位 + 自适应 SVG 尺寸固化 ---');
+  const helperMod = await bundleAndLoadTsx(`
+    export { ensureSvgExplicitDimensions } from './src/shared/lib/copyImageHelper.ts';
+    export { waitForExportReadiness } from './src/features/viewers/hooks/useDocumentExport.ts';
+  `);
+  const exportedEngineMod = await bundleAndLoadTsx(`
+    export { buildPortableHtml, buildWordDocumentHtml } from './src/features/viewers/lib/exportEngine.ts';
+  `);
+
+  // 9.1 ensureSvgExplicitDimensions 必须只改根节点并替换 width="100%" / height="auto"
+  const adaptiveSvgInput = '<svg viewBox="0 0 800 400" width="100%" height="auto" style="max-width: 100%; height: auto; background: #fff;"><rect x="0" y="0" width="800" height="400" stroke-width="2" /></svg>';
+  const fixedAdaptiveSvg = helperMod.ensureSvgExplicitDimensions(adaptiveSvgInput, 800, 400);
+  const fixedDoc = parser.parseFromString(fixedAdaptiveSvg, 'image/svg+xml');
+  const fixedRootSvg = fixedDoc.querySelector('svg');
+  assert.ok(fixedRootSvg, 'ensureSvgExplicitDimensions 输出必须是有效 SVG');
+  assert.equal(fixedRootSvg.getAttribute('width'), '800', '自适应 SVG 根节点 width="100%" 必须固化为像素 800');
+  assert.equal(fixedRootSvg.getAttribute('height'), '400', '自适应 SVG 根节点 height="auto" 必须固化为像素 400');
+  assert.doesNotMatch(
+    fixedRootSvg.getAttribute('style') || '',
+    /(?:max-width|max-height|width|height)\s*:/i,
+    '固化后的 SVG 根节点 style 不应残留百分比宽高限制'
+  );
+  assert.equal(fixedRootSvg.querySelector('rect')?.getAttribute('stroke-width'), '2', '子元素属性不能被误改');
+
+  // 9.2 buildPortableHtml 与 buildWordDocumentHtml：剥离 外部挂载文件角标 且 liveSvg 映射不因工具栏图标移除而错位
+  const diagContainer = document.createElement('div');
+  diagContainer.innerHTML = `
+    <div class="markdown-diagram markdown-diagram-mermaid">
+      <button class="diagram-compact-trigger" data-clipboard-ignore="true">
+        <svg class="toolbar-icon" width="14" height="14" viewBox="0 0 24 24"><path d="M0 0h24v24H0z"/></svg>
+      </button>
+      <div class="diagram-header">
+        <svg class="toolbar-icon" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>
+      </div>
+      <div class="diagram-canvas">
+        <svg id="mounted-diagram-svg" viewBox="0 0 640 320" width="100%" height="auto" style="max-width: 100%; height: auto;">
+          <rect x="10" y="10" width="620" height="300" fill="#eef2ff" stroke="#3b82f6" />
+        </svg>
+      </div>
+      <div class="ov-external-badge-wrapper ov-clipboard-ignore no-print" data-clipboard-ignore="true">
+        <div class="ov-external-diagram-badge-pill ov-clipboard-ignore no-print" data-clipboard-ignore="true">
+          📌 外部挂载文件: <code>arch.mmd</code>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const liveDiagramSvg = diagContainer.querySelector('#mounted-diagram-svg');
+  liveDiagramSvg.getBoundingClientRect = () => ({ width: 640, height: 320, top: 0, left: 0, right: 640, bottom: 320 });
+
+  // Mock Canvas + Image 以在无头 DOM 中验证完整 SVG -> PNG 位图内联与 Live 节点尺寸传递
+  const OrigImage = globalThis.Image;
+  const origGetContext = window.HTMLCanvasElement.prototype.getContext;
+  const origToDataURL = window.HTMLCanvasElement.prototype.toDataURL;
+  const origCreateObjectURL = globalThis.URL?.createObjectURL;
+  const origRevokeObjectURL = globalThis.URL?.revokeObjectURL;
+
+  try {
+    let drawnSize = null;
+    window.HTMLCanvasElement.prototype.getContext = function () {
+      return {
+        fillStyle: '#ffffff',
+        fillRect: () => {},
+        drawImage: () => {
+          drawnSize = { w: this.width, h: this.height };
+        },
+        scale: () => {},
+      };
+    };
+    window.HTMLCanvasElement.prototype.toDataURL = function () {
+      return makePngDataUrl(Math.round((drawnSize?.w || 1280) / 2), Math.round((drawnSize?.h || 640) / 2));
+    };
+    if (globalThis.URL) {
+      globalThis.URL.createObjectURL = () => 'blob:mock-svg-url';
+      globalThis.URL.revokeObjectURL = () => {};
+    }
+    class MockImage {
+      constructor() {
+        this.naturalWidth = 640;
+        this.naturalHeight = 320;
+      }
+      set src(val) {
+        this._src = val;
+        queueMicrotask(() => this.onload?.());
+      }
+      get src() {
+        return this._src || '';
+      }
+    }
+    globalThis.Image = MockImage;
+    window.Image = MockImage;
+
+    const portableHtml = exportedEngineMod.buildPortableHtml('external-diagram.md', diagContainer);
+    assert.doesNotMatch(portableHtml, /外部挂载文件/, '便携 HTML 导出不得包含 "外部挂载文件" 标记文本');
+    const portableDoc = parser.parseFromString(portableHtml, 'text/html');
+    assert.equal(portableDoc.querySelectorAll('.ov-external-badge-wrapper').length, 0, '便携 HTML DOM 应彻底清理外部挂载角标容器');
+    assert.ok(portableDoc.querySelector('#mounted-diagram-svg'), '便携 HTML 导出必须保留外挂渲染后的 SVG 图形');
+
+    const exportedDocHtml = await exportedEngineMod.buildWordDocumentHtml('external-diagram.md', diagContainer);
+    assert.doesNotMatch(exportedDocHtml, /外部挂载文件/, 'Word (.doc) 导出不得包含 "外部挂载文件" 标记文本');
+    assert.doesNotMatch(exportedDocHtml, /ov-external-badge-wrapper/, 'Word (.doc) 导出应彻底移除外部挂载角标');
+    const exportedDocDom = parser.parseFromString(exportedDocHtml, 'text/html');
+    const exportedDiagramImg = exportedDocDom.querySelector('.diagram-canvas img');
+    assert.ok(exportedDiagramImg, 'Word (.doc) 导出必须将外挂图表 SVG 转换为嵌入 <img>');
+    assert.equal(Number(exportedDiagramImg.getAttribute('width')), 580, '640px 外挂图表应等比约束到 Word 文档宽 580px');
+    assert.equal(Number(exportedDiagramImg.getAttribute('height')), 290, '640x320 外挂图表高度应等比缩放到 290px');
+    assert.match(exportedDiagramImg.getAttribute('src') || '', /^data:image\/png;base64,/, 'Word (.doc) 嵌入图片源必须是 PNG Base64');
+  } finally {
+    globalThis.Image = OrigImage;
+    window.Image = OrigImage;
+    window.HTMLCanvasElement.prototype.getContext = origGetContext;
+    window.HTMLCanvasElement.prototype.toDataURL = origToDataURL;
+    if (globalThis.URL && origCreateObjectURL) globalThis.URL.createObjectURL = origCreateObjectURL;
+    if (globalThis.URL && origRevokeObjectURL) globalThis.URL.revokeObjectURL = origRevokeObjectURL;
+  }
+
+  // 9.3 waitForExportReadiness 必须等待懒加载块及图表旋转/待渲染状态完成后再返回
+  const lazyHost = document.createElement('div');
+  lazyHost.innerHTML = `
+    <div class="lazy-block-wrapper" data-lazy-mounted="0">
+      <div class="markdown-lazy-placeholder"></div>
+    </div>
+    <div class="markdown-diagram">
+      <div class="animate-spin">loading</div>
+    </div>
+  `;
+  setTimeout(() => {
+    const wrapper = lazyHost.querySelector('.lazy-block-wrapper');
+    wrapper.setAttribute('data-lazy-mounted', '1');
+    const spin = lazyHost.querySelector('.animate-spin');
+    spin?.remove();
+    const diag = lazyHost.querySelector('.markdown-diagram');
+    if (diag) diag.innerHTML = '<svg viewBox="0 0 100 100"></svg>';
+  }, 60);
+
+  await helperMod.waitForExportReadiness(() => lazyHost, { maxWaitMs: 1000, pollIntervalMs: 20 });
+  assert.equal(lazyHost.querySelectorAll('[data-lazy-mounted="0"]').length, 0, 'waitForExportReadiness 应等待懒加载块挂载完毕');
+  assert.ok(lazyHost.querySelector('.markdown-diagram svg'), 'waitForExportReadiness 应等待异步图表渲染生成 SVG');
+  console.log('✅ 9. 外部挂载图形 (.doc / HTML) 导出与异步就绪等待验证通过');
 } finally {
   cleanupDomEnvironment();
 }

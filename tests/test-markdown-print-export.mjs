@@ -81,4 +81,23 @@ assert.match(
   '全局打印样式必须隐藏表格底部统计栏（行数统计与就地编辑提示）'
 );
 
+const externalBadgePill = read('src/features/viewers/components/common/ExternalBadgePill.tsx');
+const compactTrigger = read('src/features/viewers/components/drivers/markdown/DiagramCompactTrigger.tsx');
+
+assert.match(externalBadgePill, /ov-external-badge-wrapper[\s\S]*no-print/, 'ExternalBadgePill 外层必须带 no-print');
+assert.match(externalBadgePill, /ov-external-diagram-badge-pill[\s\S]*no-print/, 'ExternalBadgePill 胶囊必须带 no-print');
+assert.match(compactTrigger, /diagram-compact-trigger[\s\S]*no-print/, 'DiagramCompactTrigger 必须带 no-print');
+
+assert.match(exportEngine, /['"]\.ov-external-badge-wrapper['"]/, 'cleanInteractiveElements 必须剥离 .ov-external-badge-wrapper');
+assert.match(exportEngine, /['"]\.ov-external-diagram-badge-pill['"]/, 'cleanInteractiveElements 必须剥离 .ov-external-diagram-badge-pill');
+assert.match(exportEngine, /['"]\[data-clipboard-ignore\]['"]/, 'cleanInteractiveElements 必须剥离 [data-clipboard-ignore]');
+assert.match(indexCss, /\.ov-external-badge-wrapper[\s\S]*?display:\s*none\s*!important/s, '打印样式必须彻底隐藏外部挂载文件角标');
+
+const workbenchHeader = read('src/features/workbench/components/WorkbenchHeader.tsx');
+const pluginDocView = read('src/features/viewers/PluginDocumentView.tsx');
+const astPipeline = read('src/features/viewers/hooks/useMarkdownAstPipeline.ts');
+assert.match(workbenchHeader, /new CustomEvent\(['"]ov-request-print['"]/, 'WorkbenchHeader 打印需优先通知文档视图完成懒挂载图表预渲染');
+assert.match(pluginDocView, /addEventListener\(['"]ov-request-print['"]/, 'PluginDocumentView 需响应 ov-request-print 并复用 handlePrint');
+assert.match(astPipeline, /primaryLang[\s\S]*?['"]excalidraw['"][\s\S]*?type:\s*['"]excalidraw['"]/, 'useMarkdownAstPipeline 必须将外部挂载的 excalidraw 代码块识别为 excalidraw 图表块');
+
 console.log('test-markdown-print-export: OK');

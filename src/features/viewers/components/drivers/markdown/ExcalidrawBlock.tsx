@@ -275,7 +275,9 @@ export const ExcalidrawBlock: React.FC<ExcalidrawBlockProps> = React.memo(({
               dangerouslySetInnerHTML={{ __html: svgContent }}
             />
           ) : (
-            <div className="text-slate-500 text-xs font-mono">Rendering Excalidraw vector...</div>
+            <div className="ov-diagram-pending text-slate-500 text-xs font-mono" data-diagram-pending="true">
+              Rendering Excalidraw vector...
+            </div>
           )}
         </div>
       ) : (

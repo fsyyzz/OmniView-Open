@@ -13,7 +13,10 @@ export const DiagramCompactTrigger: React.FC<DiagramCompactTriggerProps> = ({
   label = '工具栏',
 }) => {
   return (
-    <div className="diagram-compact-trigger absolute top-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto">
+    <div
+      data-clipboard-ignore="true"
+      className="diagram-compact-trigger ov-clipboard-ignore no-print absolute top-2 right-2 z-20 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto"
+    >
       <button
         type="button"
         onClick={(e) => {

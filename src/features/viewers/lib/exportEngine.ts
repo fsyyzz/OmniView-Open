@@ -23,6 +23,67 @@ export async function convertSvgElementToPngBase64(
 
   try {
     const targetSvg = (svgEl.cloneNode ? svgEl.cloneNode(true) : svgEl) as SVGElement;
+
+    // 针对 Markmap 动态 SVG：若缺少 viewBox，则从 live DOM 的 g.getBBox() 与节点坐标计算紧凑居中边界，消除 d3-zoom 缩放位移并固化亮色变量
+    const isMarkmap = Boolean(targetSvg.classList?.contains('markmap'));
+    if (isMarkmap) {
+      const liveG = (liveSvgEl || svgEl).querySelector?.('g') as SVGGElement | null;
+      const cloneG = targetSvg.querySelector?.('g') as SVGGElement | null;
+      if (!targetSvg.getAttribute('viewBox')) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        if (liveG && typeof liveG.getBBox === 'function') {
+          try {
+            const bbox = liveG.getBBox();
+            if (bbox && bbox.width > 0 && bbox.height > 0) {
+              minX = Math.min(minX, bbox.x);
+              minY = Math.min(minY, bbox.y);
+              maxX = Math.max(maxX, bbox.x + bbox.width);
+              maxY = Math.max(maxY, bbox.y + bbox.height);
+            }
+          } catch {
+            // ignore
+          }
+        }
+        const nodeEls = (liveSvgEl || svgEl).querySelectorAll?.('g.markmap-node') || [];
+        nodeEls.forEach((node) => {
+          const transformAttr = node.getAttribute('transform') || '';
+          const m = transformAttr.match(/translate\(\s*([-\d.]+)[,\s]+([-\d.]+)\s*\)/i);
+          const nx = m ? parseFloat(m[1]) : 0;
+          const ny = m ? parseFloat(m[2]) : 0;
+          if (Number.isNaN(nx) || Number.isNaN(ny)) return;
+          const fo = node.querySelector('foreignObject');
+          const fw = fo ? parseFloat(fo.getAttribute('width') || '160') || 160 : 160;
+          const fh = fo ? parseFloat(fo.getAttribute('height') || '24') || 24 : 24;
+          const fx = fo ? parseFloat(fo.getAttribute('x') || '0') || 0 : 0;
+          const fy = fo ? parseFloat(fo.getAttribute('y') || '0') || 0 : -12;
+          minX = Math.min(minX, nx + fx);
+          minY = Math.min(minY, ny + fy - 4);
+          maxX = Math.max(maxX, nx + fx + fw + 16);
+          maxY = Math.max(maxY, ny + fy + fh + 4);
+        });
+        if (Number.isFinite(minX) && Number.isFinite(maxX) && maxX > minX && maxY > minY) {
+          const pad = 28;
+          const vx = Math.floor(minX - pad);
+          const vy = Math.floor(minY - pad);
+          const vw = Math.max(320, Math.ceil(maxX - minX + pad * 2));
+          const vh = Math.max(180, Math.ceil(maxY - minY + pad * 2));
+          targetSvg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
+          if (cloneG) cloneG.removeAttribute('transform');
+        }
+      }
+      targetSvg.setAttribute('class', 'markmap markmap-light');
+      if (targetSvg instanceof SVGElement) {
+        targetSvg.style.setProperty('--markmap-text-color', '#0f172a');
+        targetSvg.style.setProperty('--markmap-circle-open-bg', '#ffffff');
+        targetSvg.style.setProperty('--markmap-code-bg', '#f1f5f9');
+        targetSvg.style.setProperty('--markmap-code-color', '#0369a1');
+        targetSvg.style.setProperty('--markmap-a-color', '#0284c7');
+      }
+    }
+
     const solidified = solidifySvgElement(targetSvg, { isDarkTheme: false, targetBgColor: '#ffffff' });
 
     // 计算真实渲染尺寸
@@ -41,9 +102,9 @@ export async function convertSvgElementToPngBase64(
     }
 
     if (!baseWidth || !baseHeight) {
-      const wAttr = parseFloat(solidified.getAttribute('width') || '0');
-      const hAttr = parseFloat(solidified.getAttribute('height') || '0');
-      if (wAttr > 0 && hAttr > 0) {
+      const wAttr = parseCssLengthToPx(solidified.getAttribute('width'));
+      const hAttr = parseCssLengthToPx(solidified.getAttribute('height'));
+      if (wAttr && hAttr) {
         baseWidth = wAttr;
         baseHeight = hAttr;
       }
@@ -68,6 +129,12 @@ export async function convertSvgElementToPngBase64(
     }
     solidified.setAttribute('width', String(Math.round(baseWidth)));
     solidified.setAttribute('height', String(Math.round(baseHeight)));
+    if (solidified.style) {
+      solidified.style.removeProperty('width');
+      solidified.style.removeProperty('height');
+      solidified.style.removeProperty('max-width');
+      solidified.style.removeProperty('max-height');
+    }
 
     const serializer = new XMLSerializer();
     const svgXml = serializer.serializeToString(solidified);
@@ -184,12 +251,22 @@ export async function convertImageSourceToBase64(
       if (trimmed.includes(';base64,')) {
         const base64Part = trimmed.split(';base64,')[1];
         if (typeof atob === 'function') {
-          svgText = atob(base64Part);
+          const bin = atob(base64Part);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+          }
+          svgText = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8').decode(bytes) : bin;
         }
       } else {
         const commaIdx = trimmed.indexOf(',');
         if (commaIdx !== -1) {
-          svgText = decodeURIComponent(trimmed.substring(commaIdx + 1));
+          const rawPart = trimmed.substring(commaIdx + 1);
+          try {
+            svgText = decodeURIComponent(rawPart);
+          } catch {
+            svgText = rawPart;
+          }
         }
       }
       if (svgText) {
@@ -287,8 +364,8 @@ export async function convertImageSourceToBase64(
       }
     }
   } catch (err) {
-    // 若 fetch 失败 (例如 PlantUML 远程图表请求受限)，尝试请求其官方 PNG 端点
-    if (trimmed.includes('plantuml.com') && trimmed.includes('/svg/')) {
+    // 若 fetch 失败 (例如 PlantUML 远程图表请求受限)，尝试请求其官方或自建服务 PNG 端点
+    if (trimmed.includes('plantuml.com') || trimmed.includes('/svg/')) {
       try {
         const pngUrl = trimmed.replace('/svg/', '/png/');
         const resPng = await fetch(pngUrl, { mode: 'cors' });
@@ -386,6 +463,13 @@ export function cleanInteractiveElements(root: HTMLElement): void {
 
   const selectorsToRemove = [
     '.diagram-header',
+    '.diagram-compact-trigger',
+    '.diagram-node-link-badge',
+    '.ov-external-badge-wrapper',
+    '.ov-external-diagram-badge-pill',
+    '.ov-clipboard-ignore',
+    '[data-clipboard-ignore]',
+    '.markdown-lazy-placeholder',
     '.code-block-header',
     '.diagram-tools',
     '.markdown-toolbar',
@@ -956,14 +1040,39 @@ function applyWordImageSizing(
  */
 export async function buildWordDocumentHtml(documentTitle: string, container: HTMLElement): Promise<string> {
   const clone = container.cloneNode(true) as HTMLElement;
+
+  // 在 cleanInteractiveElements 删除工具栏/按钮/外部挂载角标前建立 1:1 真实 DOM 节点映射，彻底杜绝索引错位
+  const liveCanvasMap = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+  const liveCanvasesBeforeClean = Array.from(container.querySelectorAll('canvas'));
+  Array.from(clone.querySelectorAll('canvas')).forEach((c, idx) => {
+    if (liveCanvasesBeforeClean[idx]) {
+      liveCanvasMap.set(c, liveCanvasesBeforeClean[idx]);
+    }
+  });
+
+  const liveSvgMap = new WeakMap<SVGElement, SVGElement>();
+  const liveSvgsBeforeClean = Array.from(container.querySelectorAll('svg'));
+  Array.from(clone.querySelectorAll('svg')).forEach((svg, idx) => {
+    if (liveSvgsBeforeClean[idx]) {
+      liveSvgMap.set(svg, liveSvgsBeforeClean[idx]);
+    }
+  });
+
+  const liveImgMap = new WeakMap<HTMLImageElement, HTMLImageElement>();
+  const liveImgsBeforeClean = Array.from(container.querySelectorAll('img'));
+  Array.from(clone.querySelectorAll('img')).forEach((img, idx) => {
+    if (liveImgsBeforeClean[idx]) {
+      liveImgMap.set(img, liveImgsBeforeClean[idx]);
+    }
+  });
+
   cleanInteractiveElements(clone);
 
   // 1. 将所有 Canvas 元素 (如 ECharts 图表、画布绘图等) 转换为高保真内嵌 Base64 PNG 图片并按文档宽度缩放
-  const liveCanvases = Array.from(container.querySelectorAll('canvas'));
   const cloneCanvases = Array.from(clone.querySelectorAll('canvas'));
-  cloneCanvases.forEach((c, idx) => {
+  cloneCanvases.forEach((c) => {
     try {
-      const liveC = liveCanvases[idx] || c;
+      const liveC = liveCanvasMap.get(c) || c;
       if (liveC && liveC.width > 0 && liveC.height > 0) {
         const dataUrl = liveC.toDataURL('image/png');
         if (dataUrl && dataUrl.startsWith('data:image/png')) {
@@ -1001,12 +1110,15 @@ export async function buildWordDocumentHtml(documentTitle: string, container: HT
   });
 
   // 2. 将所有 SVG (Mermaid, Graphviz, Svg, Markmap, DomainStory 等) 深度固化并转换为内嵌高清 PNG 图片并按文档宽度缩放
-  const liveSvgs = Array.from(container.querySelectorAll('svg'));
   const cloneSvgs = Array.from(clone.querySelectorAll('svg'));
   await Promise.all(
-    cloneSvgs.map(async (svg, idx) => {
+    cloneSvgs.map(async (svg) => {
       try {
-        const liveSvg = liveSvgs[idx] || svg;
+        if (svg.classList?.contains('animate-spin')) {
+          svg.remove();
+          return;
+        }
+        const liveSvg = liveSvgMap.get(svg) || svg;
         const bounds = getWordImageContainerBounds(svg);
         const logicalDims = measureSvgLogicalDimensions(svg, liveSvg);
         const pngBase64 = await convertSvgElementToPngBase64(svg, 2, liveSvg);
@@ -1035,14 +1147,14 @@ export async function buildWordDocumentHtml(documentTitle: string, container: HT
     (img) => img.getAttribute('data-ov-word-processed') !== '1'
   );
   await Promise.all(
-    cloneImgs.map(async (img, idx) => {
+    cloneImgs.map(async (img) => {
       const src = img.getAttribute('src') || img.src || '';
       if (!src) return;
 
       const bounds = getWordImageContainerBounds(img);
       const authorHints = parseAuthorImageSizeHints(img, bounds.maxWidthPx, bounds.maxHeightPx);
 
-      let liveImg = liveImgs[idx] || null;
+      let liveImg = liveImgMap.get(img) || null;
       if (!liveImg || (liveImg.getAttribute('src') !== src && liveImg.src !== img.src)) {
         liveImg = liveImgs.find((li) => li.getAttribute('src') === src || li.src === img.src) || null;
       }
@@ -1976,6 +2088,13 @@ export function buildPortableHtml(documentTitle: string, container: HTMLElement)
       .ov-table-block-footer,
       .table-block-footer,
       .ov-col-resizer,
+      .diagram-compact-trigger,
+      .diagram-node-link-badge,
+      .ov-external-badge-wrapper,
+      .ov-external-diagram-badge-pill,
+      .ov-clipboard-ignore,
+      [data-clipboard-ignore],
+      .markdown-lazy-placeholder,
       .no-print {
         display: none !important;
       }

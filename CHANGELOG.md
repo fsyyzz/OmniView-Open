@@ -8,7 +8,25 @@
 
 ---
 
-## [1.4.58] - 2026-12-20 (当前最新发布)
+## [1.4.59] - 2026-12-20 (当前最新发布)
+
+> [!TIP] v1.4.59 核心修复亮点
+> **彻底修复外部挂载图表在打印 PDF、导出 HTML 及导出 Word (`.doc`) 时角标泄漏与图形缺失的问题**：
+> 1. **全链路剥离外部挂载角标与交互控件 (`ExternalBadgePill.tsx`, `DiagramCompactTrigger.tsx`, `exportEngine.ts`, `src/index.css`)**：
+>    - 为 `.ov-external-badge-wrapper`、`.ov-external-diagram-badge-pill` 及 `.diagram-compact-trigger` 补齐 `no-print` 与 `data-clipboard-ignore` 标记；
+>    - 在 `cleanInteractiveElements` 清理选择器及双份 `@media print`（含便携 HTML 打印样式）中统一采用 `display: none !important;` 彻底移除外部挂载角标、剪贴板忽略浮层与懒加载占位符，防止打印 PDF 或导出 HTML/Word 时残留「外部挂载文件」文字标记。
+> 2. **Word (`.doc`) 外挂图元映射防错位与多引擎光栅化增强 (`exportEngine.ts`, `copyImageHelper.ts`, `PlantUmlBlock.tsx`)**：
+>    - 在 `cleanInteractiveElements` 移除工具栏/按钮图标之前通过 `WeakMap` 建立真实 DOM 与克隆节点的 1:1 映射，根除 `liveSvgs` / `liveCanvases` / `liveImgs` 索引偏移导致图表错位的问题；
+>    - 修复 `ensureSvgExplicitDimensions` 仅更新根 `<svg>` 标签并剔除百分比宽高限制（解决自适应 SVG 被 `stroke-width` 或子元素误判的问题），补充 Markmap `viewBox` 与亮色变量固化、UTF-8 SVG DataURI 解码及 PlantUML 自定义服务 `/svg/` → `/png/` 降级与 `eagerLoad` 预加载。
+> 3. **异步图表就绪等待与外挂手绘白板解析修复 (`useDocumentExport.ts`, `ExcalidrawBlock.tsx`, `WorkbenchHeader.tsx`, `PluginDocumentView.tsx`, `useMarkdownAstPipeline.ts`)**：
+>    - 将固定 `120ms` 等待替换为 `waitForExportReadiness`，等待懒挂载块、旋转加载态、Excalidraw 待渲染占位、Markmap 展开动画及图表图片全部就绪后再生成导出文档；
+>    - 顶部工作台打印按钮通过 `ov-request-print` 事件委托至 `PluginDocumentView` 复用预挂载管线，并补齐 `useMarkdownAstPipeline` 中 `excalidraw` 围栏块解析分支（使外部挂载的 `.excalidraw` 文件正常渲染为图表而非纯代码块）。
+> 4. **自动化回归测试补强 (`tests/test-doc-image-export.mjs`, `tests/test-markdown-print-export.mjs`)**：
+>    - 新增角标剥离、自适应 SVG 尺寸固化、`WeakMap` 映射防错位、异步就绪等待、顶部打印事件委托及 `excalidraw` 解析回归断言，全部 104 项测试套件 100% 通过。
+
+---
+
+## [1.4.58] - 2026-12-20
 
 > [!TIP] v1.4.58 核心修复亮点
 > **Markdown 段落悬浮操作栏垂直左槽重构（绝不遮挡正文）与底部状态栏字数/阅读时间精确统计全面上线**：
@@ -146,19 +164,5 @@
 >    - 新增 `isMasterTemplatePromptText` 与 `isMasterLevelSampleText` 过滤器，精准剔除中英文母版默认提示词（如“单击此处编辑模版文本样式”、“单击此处编辑母版标题样式”、“第二级~第五级”、“Click to edit Master text styles”、“‹#›”等）以及母版 `<a:fld>` 字段占位符；
 >    - 新增 `<p:cNvPr hidden="1"/>` 隐藏节点跳过逻辑与 `<p:sldLayout showMasterSp="0">` 母版背景图形显隐继承控制，并同步净化演讲者备注 (`notesSlide`) 中的占位提示词。
 
----
-
-## [1.4.48] - 2026-11-16
-
-> [!TIP] v1.4.48 核心修复亮点
-> **修复 VS Code 插件 Webview 中 PPTX 演播放映与 DOCX 全屏模式无法退出的阻断性问题**：
-> 1. **Webview 无原生 Fullscreen API 兼容与状态解耦 (`PptxViewer.tsx`, `DocxViewer.tsx`)**：
->    - 修复 `toggleFullscreen` 仅判断 `!document.fullscreenElement` 的缺陷：当 VS Code Webview iframe 禁止 `Element.requestFullscreen()` 时，`document.fullscreenElement` 恒为 `null`，导致点击底部 HUD「退出」或按 `F5` 反复重新进入放映而无法退出；
->    - 改为同时以组件态 `isFullscreen` 与 `document.fullscreenElement` 双重判定，并显式拆分 `enterPresentation` / `exitPresentation`，退出时立即重置 `isFullscreen`、激光笔与计时器状态。
-> 2. **多通道安全退出保障 (`Esc` / `F5` / 常驻退出按钮)**：
->    - 在 `PptxViewer.tsx` 与 `DocxViewer.tsx` 全局键盘监听中补充 `Escape` 退出逻辑（优先关闭搜索框、总览、信息面板与备注浮层，随后立即退出放映/全屏）；
->    - 在 `PptxViewer.tsx` 放映模式下新增右上角常驻轻量「退出放映 (`Esc`)」按钮（依托 `--ov-*` 主题令牌），彻底避免底部 HUD 自动隐藏后用户找不到退出入口；
->    - 在 `tests/test-pptx-viewer-ui.mjs` 补充 VS Code Webview 拦截 `requestFullscreen` 场景下的 Headless DOM 回归测试。
-
 > [!NOTE] 历史版本归档提示
-> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.47` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。
+> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.48` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。

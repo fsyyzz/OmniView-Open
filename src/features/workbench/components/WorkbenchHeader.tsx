@@ -213,6 +213,12 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
   };
 
   const handlePrint = () => {
+    const printEvent = new CustomEvent('ov-request-print', { cancelable: true });
+    window.dispatchEvent(printEvent);
+    if (printEvent.defaultPrevented) {
+      return;
+    }
+
     // 工作台主要为浏览器宿主；若处于 Webview，则导出当前主内容给 Host 外置打印
     const api = getVsCodeApi();
     if (api) {

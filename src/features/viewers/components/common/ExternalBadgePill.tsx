@@ -10,7 +10,7 @@ export const ExternalBadgePill: React.FC<ExternalBadgePillProps> = ({ externalFi
   return (
     <div
       data-clipboard-ignore="true"
-      className="ov-external-badge-wrapper ov-clipboard-ignore select-none"
+      className="ov-external-badge-wrapper ov-clipboard-ignore no-print select-none"
       style={{
         position: 'absolute',
         bottom: '8px',
@@ -24,7 +24,7 @@ export const ExternalBadgePill: React.FC<ExternalBadgePillProps> = ({ externalFi
     >
       <span
         data-clipboard-ignore="true"
-        className="ov-external-diagram-badge-pill ov-clipboard-ignore select-none"
+        className="ov-external-diagram-badge-pill ov-clipboard-ignore no-print select-none"
       >
         📌 外部挂载文件: <code>{externalFile}</code>
       </span>

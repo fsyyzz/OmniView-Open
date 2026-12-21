@@ -1140,6 +1140,15 @@ export function useMarkdownAstPipeline({
               startLine: tokenStartLine,
               endLine: tokenEndLine,
             });
+          } else if (['excalidraw'].includes(primaryLang)) {
+            parsedBlocks.push({
+              id: `block-excalidraw-${counter++}`,
+              type: 'excalidraw',
+              raw: token.text,
+              externalFile,
+              startLine: tokenStartLine,
+              endLine: tokenEndLine,
+            });
           } else {
             parsedBlocks.push({
               id: `block-code-${counter++}`,

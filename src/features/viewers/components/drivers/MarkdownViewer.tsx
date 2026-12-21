@@ -1336,6 +1336,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
                   onCopy={() => handleCopy(block.id, currentCode)}
                   onOpenSourceAtLine={onOpenSourceAtLine}
                   externalFile={block.externalFile}
+                  eagerLoad={effectiveEagerMount}
                   locale={locale}
                 />
               </RenderErrorBoundary>

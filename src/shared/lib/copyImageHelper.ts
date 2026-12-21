@@ -35,12 +35,14 @@ function extractSvgDimensions(svgText: string): { width: number; height: number 
     const heightAttr = svgEl.getAttribute('height');
     const parseDim = (val: string | null): number | null => {
       if (!val) return null;
-      const num = parseFloat(val);
+      const trimmedVal = val.trim().toLowerCase();
+      if (!trimmedVal || trimmedVal === 'auto' || trimmedVal.includes('%')) return null;
+      const num = parseFloat(trimmedVal);
       if (isNaN(num) || num <= 0) return null;
-      if (val.endsWith('pt')) return num * 1.3333;
-      if (val.endsWith('in')) return num * 96;
-      if (val.endsWith('mm')) return num * 3.7795;
-      if (val.endsWith('cm')) return num * 37.795;
+      if (trimmedVal.endsWith('pt')) return num * 1.3333;
+      if (trimmedVal.endsWith('in')) return num * 96;
+      if (trimmedVal.endsWith('mm')) return num * 3.7795;
+      if (trimmedVal.endsWith('cm')) return num * 37.795;
       return num;
     };
 
@@ -56,23 +58,50 @@ function extractSvgDimensions(svgText: string): { width: number; height: number 
 }
 
 /**
- * 为 SVG 文本显式注入真实的 width / height 属性，确保在 Image 加载时不被降级模糊
+ * 为 SVG 文本根节点显式注入真实的 width / height 属性，确保在 Image 加载时不被降级模糊或因百分比宽高失败
  */
-function ensureSvgExplicitDimensions(svgText: string, targetWidth: number, targetHeight: number): string {
+export function ensureSvgExplicitDimensions(svgText: string, targetWidth: number, targetHeight: number): string {
   try {
-    let safeSvg = svgText.trim();
-    if (!safeSvg.includes('xmlns=')) {
-      safeSvg = safeSvg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
-    }
+    const safeSvg = svgText.trim();
+    const wStr = String(Math.max(1, Math.round(targetWidth)));
+    const hStr = String(Math.max(1, Math.round(targetHeight)));
 
-    // 若已经有明确的宽高度且比较大，保留之；若无则注入目标高保真宽高
-    if (!safeSvg.includes('width=') || !safeSvg.includes('height=')) {
-      safeSvg = safeSvg.replace(
-        '<svg',
-        `<svg width="${targetWidth}" height="${targetHeight}"`
-      );
-    }
-    return safeSvg;
+    return safeSvg.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
+      let nextAttrs = attrs || '';
+      if (!/\bxmlns\s*=/i.test(nextAttrs)) {
+        nextAttrs += ' xmlns="http://www.w3.org/2000/svg"';
+      }
+
+      const wMatch = nextAttrs.match(/\bwidth\s*=\s*["']([^"']*)["']/i);
+      if (!wMatch || !wMatch[1].trim() || wMatch[1].includes('%') || wMatch[1].trim().toLowerCase() === 'auto') {
+        if (wMatch) {
+          nextAttrs = nextAttrs.replace(/\bwidth\s*=\s*["'][^"']*["']/i, `width="${wStr}"`);
+        } else {
+          nextAttrs += ` width="${wStr}"`;
+        }
+      }
+
+      const hMatch = nextAttrs.match(/\bheight\s*=\s*["']([^"']*)["']/i);
+      if (!hMatch || !hMatch[1].trim() || hMatch[1].includes('%') || hMatch[1].trim().toLowerCase() === 'auto') {
+        if (hMatch) {
+          nextAttrs = nextAttrs.replace(/\bheight\s*=\s*["'][^"']*["']/i, `height="${hStr}"`);
+        } else {
+          nextAttrs += ` height="${hStr}"`;
+        }
+      }
+
+      if (/\bstyle\s*=\s*["'][^"']*["']/i.test(nextAttrs)) {
+        nextAttrs = nextAttrs.replace(/\bstyle\s*=\s*["']([^"']*)["']/i, (_s, styleContent: string) => {
+          const cleaned = styleContent
+            .replace(/(?:^|;)\s*(?:width|height|max-width|max-height)\s*:[^;]+/gi, '')
+            .trim()
+            .replace(/^;+|;+$/g, '');
+          return cleaned ? ` style="${cleaned}"` : '';
+        });
+      }
+
+      return `<svg${nextAttrs}>`;
+    });
   } catch {
     return svgText;
   }
@@ -245,56 +274,107 @@ export async function convertSvgToDataUrl(
       );
       const safeSvg = solidifySvgString(svgText, { isDarkTheme: isDarkBg });
 
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
+      const rasterizeSvg = (svgInput: string, allowBlobFallback: boolean): Promise<string | null> =>
+        new Promise((resolveRaster) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
 
-      const dims = extractSvgDimensions(safeSvg);
-      const baseW = dims.width || 1200;
-      const baseH = dims.height || 800;
+          const dims = extractSvgDimensions(svgInput);
+          const baseW = dims.width || 1200;
+          const baseH = dims.height || 800;
+          const minCanvasTargetWidth = 1800;
+          const effectiveScale = Math.max(scale, minCanvasTargetWidth / Math.max(baseW, 100));
 
-      const minCanvasTargetWidth = 1800;
-      const effectiveScale = Math.max(scale, minCanvasTargetWidth / Math.max(baseW, 100));
+          let blobUrl: string | null = null;
+          const cleanup = () => {
+            if (blobUrl) {
+              try {
+                URL.revokeObjectURL(blobUrl);
+              } catch {
+                // ignore
+              }
+              blobUrl = null;
+            }
+          };
 
-      img.onload = () => {
-        try {
-          const naturalW = img.naturalWidth || baseW;
-          const naturalH = img.naturalHeight || baseH;
+          img.onload = () => {
+            try {
+              const naturalW = img.naturalWidth || baseW;
+              const naturalH = img.naturalHeight || baseH;
 
-          const canvas = document.createElement('canvas');
-          const finalW = Math.round(naturalW * effectiveScale);
-          const finalH = Math.round(naturalH * effectiveScale);
+              const canvas = document.createElement('canvas');
+              const finalW = Math.round(naturalW * effectiveScale);
+              const finalH = Math.round(naturalH * effectiveScale);
 
-          canvas.width = finalW;
-          canvas.height = finalH;
+              canvas.width = finalW;
+              canvas.height = finalH;
 
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(null);
-            return;
+              const ctx = canvas.getContext('2d');
+              if (!ctx) {
+                cleanup();
+                resolveRaster(null);
+                return;
+              }
+
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
+
+              if (backgroundColor) {
+                ctx.fillStyle = backgroundColor;
+                ctx.fillRect(0, 0, finalW, finalH);
+              }
+
+              ctx.drawImage(img, 0, 0, finalW, finalH);
+              const out = canvas.toDataURL('image/png');
+              cleanup();
+              resolveRaster(out);
+            } catch {
+              cleanup();
+              resolveRaster(null);
+            }
+          };
+
+          img.onerror = () => {
+            cleanup();
+            resolveRaster(null);
+          };
+
+          const preparedSvg = ensureSvgExplicitDimensions(svgInput, baseW, baseH);
+          if (allowBlobFallback && typeof URL !== 'undefined' && typeof Blob !== 'undefined') {
+            try {
+              blobUrl = URL.createObjectURL(new Blob([preparedSvg], { type: 'image/svg+xml;charset=utf-8' }));
+              img.src = blobUrl;
+              return;
+            } catch {
+              // fallback to data URI
+            }
           }
+          const encoded = encodeURIComponent(preparedSvg)
+            .replace(/'/g, '%27')
+            .replace(/"/g, '%22');
+          img.src = `data:image/svg+xml;charset=utf-8,${encoded}`;
+        });
 
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-
-          if (backgroundColor) {
-            ctx.fillStyle = backgroundColor;
-            ctx.fillRect(0, 0, finalW, finalH);
-          }
-
-          ctx.drawImage(img, 0, 0, finalW, finalH);
-          resolve(canvas.toDataURL('image/png'));
-        } catch (e) {
-          resolve(null);
+      rasterizeSvg(safeSvg, false).then(async (firstTry) => {
+        if (firstTry && firstTry.startsWith('data:image/png')) {
+          resolve(firstTry);
+          return;
         }
-      };
-
-      img.onerror = () => resolve(null);
-
-      const preparedSvg = ensureSvgExplicitDimensions(safeSvg, baseW, baseH);
-      const encoded = encodeURIComponent(preparedSvg)
-        .replace(/'/g, '%27')
-        .replace(/"/g, '%22');
-      img.src = `data:image/svg+xml;charset=utf-8,${encoded}`;
+        // Blob URL fallback (handles large SVGs or strict data URI limits)
+        const blobTry = await rasterizeSvg(safeSvg, true);
+        if (blobTry && blobTry.startsWith('data:image/png')) {
+          resolve(blobTry);
+          return;
+        }
+        // If tainted by external <image href="http...">, strip remote image tags and retry vector conversion
+        if (/<image\b/i.test(safeSvg)) {
+          const strippedSvg = safeSvg.replace(/<image\b[^>]*?(?:\/>|>[\s\S]*?<\/image>)/gi, '');
+          const cleanTry = await rasterizeSvg(strippedSvg, false);
+          resolve(cleanTry);
+          return;
+        }
+        resolve(null);
+      });
     } catch {
       resolve(null);
     }
