@@ -86,18 +86,15 @@ export async function convertSvgElementToPngBase64(
 
     const solidified = solidifySvgElement(targetSvg, { isDarkTheme: false, targetBgColor: '#ffffff' });
 
-    // 计算真实渲染尺寸
+    // 优先使用 SVG 自身 viewBox 或显式像素宽高属性，避免屏幕预览区约束（如 h-[280px]/max-h-[550px]/zoom）导致导出畸变或模糊缩小
     let baseWidth = 0;
     let baseHeight = 0;
-    if (liveSvgEl && typeof liveSvgEl.getBoundingClientRect === 'function') {
-      try {
-        const rect = liveSvgEl.getBoundingClientRect();
-        if (rect.width > 0 && rect.height > 0) {
-          baseWidth = rect.width;
-          baseHeight = rect.height;
-        }
-      } catch {
-        // ignore
+    const vb = solidified.getAttribute('viewBox') || targetSvg.getAttribute('viewBox');
+    if (vb) {
+      const parts = vb.trim().split(/[\s,]+/).map(Number);
+      if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+        baseWidth = parts[2];
+        baseHeight = parts[3];
       }
     }
 
@@ -110,19 +107,27 @@ export async function convertSvgElementToPngBase64(
       }
     }
 
-    if (!baseWidth || !baseHeight) {
-      const vb = solidified.getAttribute('viewBox');
-      if (vb) {
-        const parts = vb.trim().split(/[\s,]+/).map(Number);
-        if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-          baseWidth = parts[2];
-          baseHeight = parts[3];
+    if ((!baseWidth || !baseHeight) && liveSvgEl && typeof liveSvgEl.getBoundingClientRect === 'function') {
+      try {
+        const rect = liveSvgEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          baseWidth = rect.width;
+          baseHeight = rect.height;
         }
+      } catch {
+        // ignore
       }
     }
 
-    baseWidth = Math.max(200, baseWidth || 600);
-    baseHeight = Math.max(100, baseHeight || 400);
+    if (!baseWidth || !baseHeight) {
+      baseWidth = 600;
+      baseHeight = 400;
+    } else if (baseWidth < 200 && baseHeight < 100) {
+      // 仅对极小图标按等比放大基线，杜绝单独抬高某一维度破坏纵横比
+      const upscale = Math.max(200 / baseWidth, 100 / baseHeight);
+      baseWidth *= upscale;
+      baseHeight *= upscale;
+    }
 
     if (!solidified.getAttribute('xmlns')) {
       solidified.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -516,9 +521,28 @@ export function cleanInteractiveElements(root: HTMLElement): void {
     (el as HTMLElement).style.display = 'block';
   });
 
-  // 重置所有缩放变换
-  root.querySelectorAll('.diagram-canvas').forEach((el) => {
-    (el as HTMLElement).style.transform = 'none';
+  // 重置所有缩放变换与屏幕端固定高度/滚动裁切限制，确保导出的图表按原始比例完整舒展
+  root.querySelectorAll('.diagram-canvas, .diagram-canvas-inner, .markdown-diagram-svg-canvas, .markdown-diagram > div, .markdown-diagram > div > div[style*="transform"]').forEach((el) => {
+    const htmlEl = el as HTMLElement;
+    if (htmlEl.style) {
+      htmlEl.style.transform = 'none';
+      htmlEl.style.maxHeight = 'none';
+      htmlEl.style.height = 'auto';
+      htmlEl.style.overflow = 'visible';
+      if (htmlEl.classList.contains('diagram-canvas') || htmlEl.classList.contains('markdown-diagram-svg-canvas')) {
+        htmlEl.style.width = '100%';
+        htmlEl.style.maxWidth = '100%';
+      }
+    }
+  });
+  root.querySelectorAll('.markdown-diagram img, .diagram-canvas img').forEach((imgEl) => {
+    const htmlImg = imgEl as HTMLImageElement;
+    if (htmlImg.style) {
+      htmlImg.style.maxHeight = '';
+      htmlImg.style.height = 'auto';
+      htmlImg.style.maxWidth = '100%';
+      htmlImg.style.width = 'auto';
+    }
   });
 }
 
@@ -890,8 +914,16 @@ export function calculateWordImageDimensions(
     targetW = naturalWidth;
     targetH = naturalHeight;
     if (prefW && prefH) {
-      targetW = prefW;
-      targetH = prefH;
+      const natRatio = naturalWidth / naturalHeight;
+      const prefRatio = prefW / prefH;
+      // 若作者声明的 width/height 纵横比与真实图片偏差超过 10%，按宽度等比还原以防挤压变形
+      if (Math.abs(prefRatio - natRatio) / natRatio > 0.1) {
+        targetW = prefW;
+        targetH = (prefW * naturalHeight) / naturalWidth;
+      } else {
+        targetW = prefW;
+        targetH = prefH;
+      }
     } else if (prefW) {
       targetW = prefW;
       targetH = (prefW * naturalHeight) / naturalWidth;
@@ -963,14 +995,11 @@ function measureSvgLogicalDimensions(
   svgEl: SVGElement,
   liveSvgEl?: SVGElement | null
 ): { width: number; height: number } | null {
-  if (liveSvgEl && typeof liveSvgEl.getBoundingClientRect === 'function') {
-    try {
-      const rect = liveSvgEl.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        return { width: rect.width, height: rect.height };
-      }
-    } catch {
-      // ignore
+  const vb = svgEl.getAttribute('viewBox') || liveSvgEl?.getAttribute('viewBox');
+  if (vb) {
+    const parts = vb.trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+      return { width: parts[2], height: parts[3] };
     }
   }
 
@@ -980,11 +1009,14 @@ function measureSvgLogicalDimensions(
     return { width: wAttr, height: hAttr };
   }
 
-  const vb = svgEl.getAttribute('viewBox');
-  if (vb) {
-    const parts = vb.trim().split(/[\s,]+/).map(Number);
-    if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
-      return { width: parts[2], height: parts[3] };
+  if (liveSvgEl && typeof liveSvgEl.getBoundingClientRect === 'function') {
+    try {
+      const rect = liveSvgEl.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return { width: rect.width, height: rect.height };
+      }
+    } catch {
+      // ignore
     }
   }
 
@@ -1954,7 +1986,9 @@ export function buildPortableHtml(documentTitle: string, container: HTMLElement)
 
     img, svg {
       max-width: 100%;
+      width: auto;
       height: auto;
+      object-fit: contain;
       display: block;
       margin: 16px auto;
     }
@@ -1969,10 +2003,21 @@ export function buildPortableHtml(documentTitle: string, container: HTMLElement)
       padding: 16px;
       margin: 20px 0;
       background: #ffffff;
-      display: flex;
-      justify-content: center;
+      display: block;
+      text-align: center;
+      overflow: visible;
       break-inside: avoid;
       page-break-inside: avoid;
+    }
+    .diagram-canvas,
+    .diagram-canvas-inner,
+    .markdown-diagram-svg-canvas {
+      width: 100% !important;
+      max-width: 100% !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+      transform: none !important;
     }
     .ov-katex-block {
       display: flex;
@@ -2084,6 +2129,19 @@ export function buildPortableHtml(documentTitle: string, container: HTMLElement)
       }
       .ov-table-sort-icon {
         display: none !important;
+      }
+      .markdown-diagram, .diagram-canvas, .diagram-canvas-inner, .markdown-diagram-svg-canvas {
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        transform: none !important;
+      }
+      img, svg {
+        max-width: 100% !important;
+        max-height: 245mm !important;
+        width: auto !important;
+        height: auto !important;
+        object-fit: contain !important;
       }
       .ov-table-block-footer,
       .table-block-footer,

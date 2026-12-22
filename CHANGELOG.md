@@ -8,7 +8,23 @@
 
 ---
 
-## [1.4.59] - 2026-12-20 (当前最新发布)
+## [1.4.60] - 2026-12-20 (当前最新发布)
+
+> [!TIP] v1.4.60 核心优化亮点
+> **Markdown 块删除免二次确认与打印/导出大图智能比例适配全面优化**：
+> 1. **Markdown 块删除即刻生效 (`MarkdownBlockActionBar.tsx`)**：
+>    - 移除删除操作后的二次确认状态与确认浮窗，点击「删除」按钮立即执行删除并自动收起「更多」菜单；
+>    - 继续保留底部非阻塞「撤销删除 (Undo)」提示条作为误删安全兜底，同时在按钮悬浮提示中注明支持撤销。
+> 2. **PDF 打印、HTML 导出与 Word (`.doc`) 大图尺寸智能等比适配 (`src/index.css`, `exportEngine.ts`)**：
+>    - 双份 `@media print` 与便携 HTML 导出清理管线统一复位 `.markdown-diagram`、`.diagram-canvas`、`.diagram-canvas-inner` 及内层缩放 `transform`，清除屏幕预览限高 (`max-height`) 与溢出裁剪 (`overflow`)，并施加 `max-height: 245mm`、`width: auto`、`height: auto`、`object-fit: contain` 等比打印约束；
+>    - `convertSvgElementToPngBase64` 与 `measureSvgLogicalDimensions` 改为优先采信 SVG 内在 `viewBox` 与显式像素属性（回退至屏幕矩形），避免受限或缩放预览盒扭曲导出图像，并将极小图放大改为等比缩放；
+>    - `calculateWordImageDimensions` 在首选宽高均与原始比例偏差超过 10% 时以 `widthPx` 为锚点重算等比高度，便携 HTML 同步将 `.markdown-diagram` 调整为 `display: block` 避免 Flex 挤压。
+> 3. **自动化回归测试补强 (`tests/test-markdown-block-editor.mjs`, `tests/test-doc-image-export.mjs`, `tests/test-markdown-print-export.mjs`)**：
+>    - 更新块删除交互测试并新增首选宽高失真校正、`viewBox` 优先级、便携 HTML 缩放/限高复位及打印 CSS 断言，全部 104 项测试套件 100% 通过。
+
+---
+
+## [1.4.59] - 2026-12-20
 
 > [!TIP] v1.4.59 核心修复亮点
 > **彻底修复外部挂载图表在打印 PDF、导出 HTML 及导出 Word (`.doc`) 时角标泄漏与图形缺失的问题**：
@@ -151,18 +167,5 @@
 > 3. **左侧导航窗口新增「页面 (Pages)」一页一页卡片视图 (`DocxTocSidebar.tsx`)**：
 >    - 新增 `extractDocxPageSummaries` 提取每页页码、首标题与正文摘要，在左侧导航栏提供 **「大纲 / 页面」** 双标签切换，支持点击任意 A4 页面卡片一页一页直达目标页。
 
----
-
-## [1.4.49] - 2026-11-16
-
-> [!TIP] v1.4.49 核心修复亮点
-> **彻底修复 PPTX 浏览时母版/版式占位符标识与“单击此处编辑模版文本样式”等模板提示文本泄漏显示的问题**：
-> 1. **无 `type` 属性占位符 (`<p:ph idx="1"/>` / `<p:ph/>`) 精准识别与拦截 (`src/features/viewers/lib/pptxEngine.ts`)**：
->    - 修复 `extractPlaceholderMeta` 仅依赖 `ph.attrs.type` 判断占位符的缺陷：在 OOXML 标准中，版式与母版的内容/对象占位符常仅声明 `<p:ph idx="1"/>` 或 `<p:ph/>`（无 `type` 属性），此前会被误判为母版装饰图形而直接渲染到幻灯片上；
->    - 升级 `extractPlaceholderMeta` 返回显式 `isPlaceholder` 布尔标识（覆盖 `<p:ph>` 节点及占位符命名语义），确保 `slideMaster` 与 `slideLayout` 中的文本、图片、图表/表格占位符仅提供坐标与样式继承，绝不作为装饰图元泄漏渲染。
-> 2. **模板编辑提示语、多级示例文本、母版字段与隐藏节点清洗 (`pptxEngine.ts`)**：
->    - 新增 `isMasterTemplatePromptText` 与 `isMasterLevelSampleText` 过滤器，精准剔除中英文母版默认提示词（如“单击此处编辑模版文本样式”、“单击此处编辑母版标题样式”、“第二级~第五级”、“Click to edit Master text styles”、“‹#›”等）以及母版 `<a:fld>` 字段占位符；
->    - 新增 `<p:cNvPr hidden="1"/>` 隐藏节点跳过逻辑与 `<p:sldLayout showMasterSp="0">` 母版背景图形显隐继承控制，并同步净化演讲者备注 (`notesSlide`) 中的占位提示词。
-
 > [!NOTE] 历史版本归档提示
-> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.48` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。
+> 为保障发布日志可读性与轻量化浏览体验，`CHANGELOG.md` 规范默认滚动保留最近 **10 次**版本变更记录。`v1.4.49` 及更早的历史版本发布说明已完整归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。

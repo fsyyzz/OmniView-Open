@@ -2301,6 +2301,51 @@ svg.markmap .markmap-foreign a {
     break-inside: avoid !important;
   }
 
+  /* 智能打印图片与图表尺寸：解除屏幕端固定高度/滚动裁切/缩放变换，严格保持原始纵横比 */
+  .markdown-diagram {
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .markdown-diagram .diagram-canvas,
+  .markdown-diagram .diagram-canvas-inner,
+  .markdown-diagram .markdown-diagram-svg-canvas,
+  .markdown-diagram > div {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+  }
+
+  .markdown-diagram > div > div[style*="transform"] {
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  .markdown-content img,
+  .markdown-document img,
+  .diagram-canvas img,
+  .markdown-diagram img,
+  .ov-image-container img,
+  .diagram-canvas svg,
+  .markdown-diagram svg,
+  .markdown-content svg:not([class*="ov-"]):not([class*="lucide"]) {
+    max-width: 100% !important;
+    max-height: 245mm !important;
+    width: auto !important;
+    height: auto !important;
+    object-fit: contain !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+
   /* 表格行切断防护与表头跨页自动复用 */
   table {
     page-break-inside: auto !important;
@@ -6613,11 +6658,33 @@ details.ov-gallery-container[open] .ov-callout-fold-icon {
     background-color: #f1f5f9 !important;
   }
 
-  /* 矢量图表 SVG 矢量锐利度与尺寸适配 */
+  /* 图表容器打印展开与缩放复位，避免屏幕 max-height / overflow / zoom 压缩或截断大图 */
+  .markdown-diagram,
+  .ov-diagram-block,
+  .diagram-canvas,
+  .diagram-canvas-inner,
+  .markdown-diagram-svg-canvas,
+  .markdown-diagram > div,
+  .markdown-diagram > div > div[style*="transform"] {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  /* 图片与矢量图表 SVG 智能等比缩放适配（防止大图被压扁或超页裁剪） */
+  img,
   svg {
     max-width: 100% !important;
+    max-height: 245mm !important;
+    width: auto !important;
     height: auto !important;
+    object-fit: contain !important;
+    box-shadow: none !important;
+    transform: none !important;
     page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   /* 代码块打印样式 */

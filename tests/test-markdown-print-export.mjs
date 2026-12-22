@@ -100,4 +100,12 @@ assert.match(workbenchHeader, /new CustomEvent\(['"]ov-request-print['"]/, 'Work
 assert.match(pluginDocView, /addEventListener\(['"]ov-request-print['"]/, 'PluginDocumentView 需响应 ov-request-print 并复用 handlePrint');
 assert.match(astPipeline, /primaryLang[\s\S]*?['"]excalidraw['"][\s\S]*?type:\s*['"]excalidraw['"]/, 'useMarkdownAstPipeline 必须将外部挂载的 excalidraw 代码块识别为 excalidraw 图表块');
 
+// 智能打印与导出大图尺寸适配契约
+assert.match(indexCss, /\.diagram-canvas[\s\S]*?max-height:\s*none\s*!important/, '打印样式必须清除 .diagram-canvas max-height 限制，避免压缩大图');
+assert.match(indexCss, /\.diagram-canvas[\s\S]*?overflow:\s*visible\s*!important/, '打印样式必须清除 .diagram-canvas overflow 裁剪');
+assert.match(indexCss, /max-height:\s*245mm\s*!important/, '打印样式必须使用 245mm 等比页面高度约束防止跨页截断');
+assert.match(indexCss, /object-fit:\s*contain\s*!important/, '打印样式必须强制 object-fit: contain 保持图片/图表原始宽高比');
+assert.match(exportEngine, /max-height:\s*245mm\s*!important/, '便携 HTML 打印样式必须包含 245mm 页面高度约束');
+assert.match(exportEngine, /object-fit:\s*contain/, '便携 HTML 图片与 SVG 样式必须包含 object-fit: contain');
+
 console.log('test-markdown-print-export: OK');

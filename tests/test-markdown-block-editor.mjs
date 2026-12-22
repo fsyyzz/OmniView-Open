@@ -317,8 +317,8 @@ const sampleDoc = [
   console.log('  ✅ 10. Markdown 悬浮操作最左侧留白槽垂直定位契约测试通过');
 }
 
-// 11. Headless DOM 交互测试：垂直左槽悬浮栏折叠态、向下展开进阶操作与删除确认流
-await it('Headless DOM：MarkdownBlockActionBar 默认渲染垂直左槽二按钮，展开后垂直排列且删除确认流不断裂', async () => {
+// 11. Headless DOM 交互测试：垂直左槽悬浮栏折叠态、向下展开进阶操作与即刻删除流
+await it('Headless DOM：MarkdownBlockActionBar 默认渲染垂直左槽二按钮，展开后垂直排列且点击删除即刻生效无需二次确认', async () => {
   const container = document.createElement('div');
   document.body.appendChild(container);
   let root;
@@ -391,21 +391,16 @@ await it('Headless DOM：MarkdownBlockActionBar 默认渲染垂直左槽二按�
   );
   assert.ok(innerRail?.className.includes('flex-col'), '展开后仍保持 flex-col 垂直布局，绝不横向覆盖正文');
 
-  // 点击删除按钮打开锚定确认浮窗（垂直栏保持挂载不断裂）
+  // 点击删除按钮应即刻触发 onDelete，不渲染二次确认浮窗（撤销由底部 Undo Toast 兜底）
   await act(async () => {
     delBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   });
-  assert.ok(
-    container.querySelector('button[aria-label="Delete Block"]'),
-    '进入删除确认态时垂直操作栏应保持挂载，避免鼠标骤然失焦'
+  assert.strictEqual(
+    container.querySelector('button[aria-label="Confirm Delete Block"]'),
+    null,
+    '点击删除后不应再渲染二次确认浮窗按钮'
   );
-  const confirmDelBtn = container.querySelector('button[aria-label="Confirm Delete Block"]');
-  assert.ok(confirmDelBtn, '应渲染确认删除浮窗按钮');
-
-  await act(async () => {
-    confirmDelBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
-  });
-  assert.strictEqual(deleteCount, 1, '确认删除后应触发 onDelete');
+  assert.strictEqual(deleteCount, 1, '点击删除应立即触发 onDelete');
 
   await act(async () => {
     root.unmount();

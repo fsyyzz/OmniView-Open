@@ -245,6 +245,13 @@ const authorSmallerFit = exportMod.calculateWordImageDimensions(1920, 1080, {
 assert.equal(authorSmallerFit.scaled, false);
 assert.equal(authorSmallerFit.widthPx, 300);
 assert.equal(authorSmallerFit.heightPx, 169);
+
+const mismatchedPreferredFit = exportMod.calculateWordImageDimensions(1600, 900, {
+  preferredWidthPx: 400,
+  preferredHeightPx: 100,
+});
+assert.equal(mismatchedPreferredFit.widthPx, 400, '比例失真的首选宽高应以 widthPx 为锚点');
+assert.equal(mismatchedPreferredFit.heightPx, 225, '比例失真的首选宽高必须按原始比例 16:9 重算，防止压扁变形');
 console.log('✅ 6. calculateWordImageDimensions 等比缩放与不越界契约通过');
 
 console.log('\n--- 测试 7: buildWordDocumentHtml 端到端 DOM 导出宽度约束验证 ---');
@@ -413,10 +420,12 @@ try {
       <div class="diagram-header">
         <svg class="toolbar-icon" width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>
       </div>
-      <div class="diagram-canvas">
-        <svg id="mounted-diagram-svg" viewBox="0 0 640 320" width="100%" height="auto" style="max-width: 100%; height: auto;">
-          <rect x="10" y="10" width="620" height="300" fill="#eef2ff" stroke="#3b82f6" />
-        </svg>
+      <div class="diagram-canvas" style="max-height: 280px; overflow: hidden;">
+        <div style="transform: scale(0.6);">
+          <svg id="mounted-diagram-svg" viewBox="0 0 640 320" width="100%" height="auto" style="max-width: 100%; height: auto;">
+            <rect x="10" y="10" width="620" height="300" fill="#eef2ff" stroke="#3b82f6" />
+          </svg>
+        </div>
       </div>
       <div class="ov-external-badge-wrapper ov-clipboard-ignore no-print" data-clipboard-ignore="true">
         <div class="ov-external-diagram-badge-pill ov-clipboard-ignore no-print" data-clipboard-ignore="true">
@@ -427,7 +436,8 @@ try {
   `;
 
   const liveDiagramSvg = diagContainer.querySelector('#mounted-diagram-svg');
-  liveDiagramSvg.getBoundingClientRect = () => ({ width: 640, height: 320, top: 0, left: 0, right: 640, bottom: 320 });
+  // 故意模拟被预览容器压扁/缩放的屏幕矩形，验证导出优先采信 intrinsic viewBox (640x320)
+  liveDiagramSvg.getBoundingClientRect = () => ({ width: 400, height: 100, top: 0, left: 0, right: 400, bottom: 100 });
 
   // Mock Canvas + Image 以在无头 DOM 中验证完整 SVG -> PNG 位图内联与 Live 节点尺寸传递
   const OrigImage = globalThis.Image;
@@ -473,9 +483,14 @@ try {
 
     const portableHtml = exportedEngineMod.buildPortableHtml('external-diagram.md', diagContainer);
     assert.doesNotMatch(portableHtml, /外部挂载文件/, '便携 HTML 导出不得包含 "外部挂载文件" 标记文本');
+    assert.match(portableHtml, /max-height:\s*245mm\s*!important/, '便携 HTML 应包含打印页面高度自适应约束');
     const portableDoc = parser.parseFromString(portableHtml, 'text/html');
     assert.equal(portableDoc.querySelectorAll('.ov-external-badge-wrapper').length, 0, '便携 HTML DOM 应彻底清理外部挂载角标容器');
     assert.ok(portableDoc.querySelector('#mounted-diagram-svg'), '便携 HTML 导出必须保留外挂渲染后的 SVG 图形');
+    const portableCanvas = portableDoc.querySelector('.diagram-canvas');
+    assert.equal(portableCanvas?.style.maxHeight, 'none', '便携 HTML 必须清除图表容器的 max-height 限制');
+    assert.equal(portableCanvas?.style.overflow, 'visible', '便携 HTML 必须清除图表容器的 overflow 裁剪');
+    assert.equal(portableCanvas?.firstElementChild?.style.transform, 'none', '便携 HTML 必须复位内层缩放 transform');
 
     const exportedDocHtml = await exportedEngineMod.buildWordDocumentHtml('external-diagram.md', diagContainer);
     assert.doesNotMatch(exportedDocHtml, /外部挂载文件/, 'Word (.doc) 导出不得包含 "外部挂载文件" 标记文本');
@@ -484,7 +499,7 @@ try {
     const exportedDiagramImg = exportedDocDom.querySelector('.diagram-canvas img');
     assert.ok(exportedDiagramImg, 'Word (.doc) 导出必须将外挂图表 SVG 转换为嵌入 <img>');
     assert.equal(Number(exportedDiagramImg.getAttribute('width')), 580, '640px 外挂图表应等比约束到 Word 文档宽 580px');
-    assert.equal(Number(exportedDiagramImg.getAttribute('height')), 290, '640x320 外挂图表高度应等比缩放到 290px');
+    assert.equal(Number(exportedDiagramImg.getAttribute('height')), 290, '即使屏幕矩形被压扁为 400x100，仍应按 viewBox 640x320 等比导出为 290px');
     assert.match(exportedDiagramImg.getAttribute('src') || '', /^data:image\/png;base64,/, 'Word (.doc) 嵌入图片源必须是 PNG Base64');
   } finally {
     globalThis.Image = OrigImage;
