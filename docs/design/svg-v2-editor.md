@@ -3,7 +3,7 @@
 > **文档标识**: `docs/design/svg-v2-editor.md`
 > **所属子系统**: `src/features/viewers/components/drivers/svg/`（v2 部分）
 > **设计基准**: 基于不可变文档模型与命令管线架构
-> **标准状态**: 已交付（v1 与 v2 双轨运行；用户通过 `omniview.svg.engine` 切换）
+> **标准状态**: v2 为当前 SVG Viewer 主入口；v1/v2 双轨切换描述已过期
 
 ---
 
@@ -49,7 +49,7 @@ Document
 | `Layer` | 顶层图层（必有 name/colorTag/visible/locked） | children |
 | `Group` | 编组容器 | children + appearance |
 | `Path` | 全部几何图元归一化（含 rect/circle/line/polyline/polygon） | geometry + appearance + primitiveHint |
-| `Text` | 文本（P1 阶段只读） | text + appearance |
+| `Text` | 文本图元；支持画布内基础文本编辑，富文本编辑仍受限 | text + appearance |
 | `Image` | 图片（P1 阶段只读） | href + width + height |
 | `Use` | 符号引用（P1 阶段只读） | symbolId |
 
@@ -153,6 +153,7 @@ const {
 **加载/回写时序（P0 数据安全，`core/runtime/exportSync.ts` 纯函数裁决）**：
 - 加载完成前（`loaded=false`）绝不回写；加载完成瞬间记「已导出基线」不回写（格式化差异不打脏宿主）；
 - 仅文档真实变更（新 Document 对象）→ 导出 → `onContentChange`；`content === lastExported`（echo）不重载，外部真实变更才重载；
+- 默认回写保留隐藏图层与图元，并以 `visibility="hidden"` 序列化；只有显式设置 `omitHiddenLayers: true` 才移除隐藏内容；
 - 备份 `decideBackup` 仅在首次真实编辑触发一次（`backupOnceRef`）。
 
 **`SvgV2LayersPanel`（`SvgV2LayersPanel.tsx`）— 图层树面板**：
@@ -172,15 +173,16 @@ const {
 
 ### 6.1 SVG 单一持久化
 
-- import：`fallbackDomParse(svg)` → Document；
-- export：`documentToSvgString(doc, opts)` → SVG 字符串（pretty / minimizeIds / omitHiddenLayers）；
+- import：Worker/WASM 或 Worker DOMParser → Document；Worker 不可用时回退 `fallbackDomParse(svg)`；
+- export：主线程 `documentToSvgString(doc, opts)` → SVG 字符串（pretty / minimizeIds / omitHiddenLayers）；
 - 双轨：浏览器走 DOMParser；Node.js（测试用）走正则 fallback。
 
 ### 6.2 usvg-wasm 路径（M1 阶段就绪）
 
-- 路径：`scripts/build-usvg-wasm.mjs` 检测 Rust toolchain；
-- toolchain 缺失时自动回退 DOMParser；
-- 产物落地 `public/usvg-wasm/`，Vite 静态服务，Worker 懒加载。
+- `importSvg` 优先通过 `SvgWasmBridge` 在 Worker 中解析；Worker 先尝试加载 `public/usvg-wasm/` 产物；
+- WASM 不可用但 Worker 支持 `DOMParser` 时，在 Worker 内使用 DOMParser 解析；
+- Worker 创建或通信失败时，回退到主线程 DOMParser，并把回退原因写入加载警告；
+- `exportSvg` 当前仍由主线程执行文档序列化；尚未接入 Worker 序列化。
 
 ### 6.3 自动备份
 
@@ -191,12 +193,12 @@ const {
 ## 7. Feature Flag
 
 ```text
-omniview.svg.engine = 'v1' | 'v2'    # 默认 'v1'
+omniview.svg.engine = 'v1' | 'v2'    # 当前 Viewer 主入口固定为 v2
 ```
 
-- `core/featureFlag.ts` 提供 getSvgEngineFlag / setSvgEngineFlag；
-- `SvgViewer.tsx` 入口检查 flag，命中 v2 走 `SvgV2Studio`；否则走原 v1 路径；
-- v2 引擎 UI 右下角引擎切换器可实时切换（reload 页面生效）。
+- `core/featureFlag.ts` 保留 getSvgEngineFlag / setSvgEngineFlag 供兼容与测试使用；
+- 当前 `SvgViewer.tsx` 会固定设置为 v2 并渲染 `SvgV2Studio`，旧版 v1 编辑器已不在主入口；
+- 旧版双轨切换的描述已不适用于当前实现。
 
 ## 8. 测试覆盖（10 大专项目录 / 全过）
 
@@ -204,11 +206,12 @@ omniview.svg.engine = 'v1' | 'v2'    # 默认 'v1'
 |---|---|
 | `test-svg-v2-core-model.mjs` | Document 工厂 / 增删 / 结构共享 / Selection / 几何变换 / path d 编解码 / fuzzing |
 | `test-svg-v2-runtime-commands.mjs` | Runtime 基础 / execute / Action 序列 / undo+redo / 编组解组 / 删除 / 错误路径 / Tool dispatch / export / fuzzing |
-| `test-svg-v2-e2e.mjs` | SVG round-trip / 编辑往返 / 撤销栈 / 异步边界 / 8 样例 fuzzing / 综合工作流 / Feature Flag / Backup |
+| `test-svg-v2-e2e.mjs` | SVG round-trip / 编辑往返 / 撤销栈 / 异步边界 / Worker 响应 / 隐藏内容保存 / 8 样例 fuzzing / 综合工作流 / Feature Flag / Backup |
 | `test-svg-v2-wheel-zoom-fix.mjs` | 滚轮缩放防误触契约：属性面板/批量面板/状态栏/UI 控件内的 wheel 不触发画布 zoom，画布上 wheel 正常缩放 |
 | `test-svg-v2-layers-batch.mjs` | 几何纯函数（transformRect/nodeBBox/alignDelta/distributeOffsets）/ object.align 双基准 / object.distribute / setVisible/setLocked / 图层树 flatten+折叠 / 拖拽推导 planReorderDrop / toIndex 端到端 / 编组子节点去重 |
 | `test-svg-v2-p0-fixes.mjs` | P0 回归：usvgTreeToDocument 结构（text/image/use/渐变/visibility/transform）/ 导出三类型 + defs 回插 / exportSync 决策真值矩阵 / clientToCanvasPoint letterbox / select 手势历史 / Escape 取消 / overlay / Image bbox 命中 |
 | `test-svg-v2-tools-shapes.mjs` | 矩形/椭圆/直线/箭头拖拽直觉起绘 / 约束比例 Shift 与中心 Alt / 双端点线条与箭头控制圆柄 / 幽灵中点拖拽即折 / 一键直角走线风格切换 (`path.convertLineStyle`) / 顶点反向 |
+| `test-svg-canvas-size-input.mjs` | 画布尺寸在失焦提交、Enter 提交、Escape 取消、无效值忽略与范围钳位 |
 | `test-svg-v2-advanced-interactions.mjs` | 无头交互测试：多工具状态机切换 / 选区生命周期 / 批量移动协同 / 极端拖拽边界防御 |
 | `test-svg-v2-transform-align.mjs` | 绝对世界变换矩阵 / 多层嵌套编组对齐分布 / 选区与画布双基准校准 |
 | `test-svg-v2-viewport.mjs` | 视口平移缩放变换 / 光标锚点对齐 (Focal Zoom) / 边界限制 |
@@ -252,3 +255,7 @@ omniview.svg.engine = 'v1' | 'v2'    # 默认 'v1'
 - [x] 8 个真实 SVG 样例（含 rect/circle/line/path/g/text/stroke）全过 fuzzing
 - [x] 异步边界：连续 10 次 loadFromSvg + 失败注入均不破坏 runtime
 - [x] 备份策略：首次切到 v2 时落 .bak.svg
+- [x] 默认保存保留隐藏图层与图元；仅显式导出选项移除隐藏内容
+- [x] 画布尺寸输入在失焦或 Enter 时一次提交，Escape 取消草稿
+
+浏览器性能基准入口：`/benchmarks/svg-editor-performance.html`。基准测量生产导入路径、单次命令、React 画布同步提交和 SVG 导出；不代表 GPU 绘制时间或指针移动帧率，比较时应保持浏览器与设备条件一致。

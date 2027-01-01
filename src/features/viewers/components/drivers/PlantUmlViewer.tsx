@@ -9,6 +9,7 @@ import {
   Download,
   Copy,
   Check,
+  X,
   Sparkles,
   RefreshCw,
   ExternalLink,
@@ -94,7 +95,9 @@ export const PlantUmlViewer: React.FC<PlantUmlViewerProps> = ({
   const [isWheeling, setIsWheeling] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [copiedSvg, setCopiedSvg] = useState(false);
+  const [copySvgFailed, setCopySvgFailed] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [isCopyingImage, setIsCopyingImage] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -268,10 +271,18 @@ export const PlantUmlViewer: React.FC<PlantUmlViewerProps> = ({
     }
   };
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(localCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(localCode);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error('[OmniView PlantUML] Failed to copy source:', error);
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   };
 
   const handleCopySvgCode = async () => {
@@ -280,9 +291,13 @@ export const PlantUmlViewer: React.FC<PlantUmlViewerProps> = ({
       const text = await res.text();
       await navigator.clipboard.writeText(text);
       setCopiedSvg(true);
+      setCopySvgFailed(false);
       setTimeout(() => setCopiedSvg(false), 2000);
     } catch (err) {
-      console.error('Failed to copy SVG source:', err);
+      console.error('[OmniView PlantUML] Failed to copy SVG source:', err);
+      setCopiedSvg(false);
+      setCopySvgFailed(true);
+      setTimeout(() => setCopySvgFailed(false), 2500);
     }
     setShowExportMenu(false);
   };
@@ -779,8 +794,8 @@ export const PlantUmlViewer: React.FC<PlantUmlViewerProps> = ({
                   style={{ color: 'var(--ov-text)' }}
                   className="w-full flex items-center gap-2 px-3 py-2 text-left rounded-lg transition hover:bg-[var(--ov-surface-hover,rgba(150,150,150,0.1))] cursor-pointer"
                 >
-                  {copiedSvg ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5 text-amber-500" />}
-                  <span>{copiedSvg ? 'SVG 源码已复制' : '复制 SVG 源码 (直贴设计稿/网页)'}</span>
+                  {copiedSvg ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : copySvgFailed ? <X className="w-3.5 h-3.5 text-[var(--ov-danger)]" /> : <Copy className="w-3.5 h-3.5 text-amber-500" />}
+                  <span>{copySvgFailed ? '复制 SVG 失败' : copiedSvg ? 'SVG 源码已复制' : '复制 SVG 源码 (直贴设计稿/网页)'}</span>
                 </button>
                 <div style={{ borderColor: 'var(--ov-border)' }} className="border-t my-1"></div>
                 <a
@@ -827,8 +842,8 @@ export const PlantUmlViewer: React.FC<PlantUmlViewerProps> = ({
             title="复制代码"
             aria-label="复制代码"
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-200" /> : <Copy className="w-3.5 h-3.5" />}
-            {showCopyText && <span>{copied ? '已复制' : '复制代码'}</span>}
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-200" /> : copyFailed ? <X className="w-3.5 h-3.5 text-[var(--ov-danger)]" /> : <Copy className="w-3.5 h-3.5" />}
+            {showCopyText && <span>{copyFailed ? '复制失败' : copied ? '已复制' : '复制代码'}</span>}
           </button>
 
           {onOpenSettings && (

@@ -22,7 +22,6 @@ import {
   buildCrossReferenceRegistry,
   resolveCrossReferenceLinks,
   extractLabelFromFormula,
-  CrossReferenceRegistry,
 } from '../lib/markdownCrossReferenceEngine';
 import { lintMarkdownHealth, type MarkdownHealthReport } from '../lib/markdownHealthLinter';
 import { normalizeMarkdownTabs } from '../lib/markdownTabsNormalizer';
@@ -382,12 +381,7 @@ export function useMarkdownAstPipeline({
 }: UseMarkdownAstPipelineOptions) {
   const [blocks, setBlocks] = useState<RenderedBlock[]>([]);
   const [isRendering, setIsRendering] = useState(false);
-  const [crossRefRegistry, setCrossRefRegistry] = useState<CrossReferenceRegistry>(() => new CrossReferenceRegistry(locale));
   const okfData: OkfParseResult = useMemo(() => parseOkfFrontmatter(content), [content]);
-
-  const healthReport = useMemo(() => {
-    return lintMarkdownHealth(content, { files, registry: crossRefRegistry, locale });
-  }, [content, files, crossRefRegistry, locale]);
 
   const cleanBody = okfData.hasFrontmatter ? okfData.markdownBody : content;
   const cleanBaseBody = useMemo(() => {
@@ -412,6 +406,16 @@ export function useMarkdownAstPipeline({
     [cleanBody, cleanBaseBody, cleanDiskBody, aiDiffMode]
   );
 
+  const sourceBody = aiDiffResult.hasDiff ? aiDiffResult.markdown : cleanBody;
+  const crossRefRegistry = useMemo(
+    () => buildCrossReferenceRegistry(sourceBody, locale),
+    [sourceBody, locale]
+  );
+  const healthReport = useMemo(
+    () => lintMarkdownHealth(content, { files, registry: crossRefRegistry, locale }),
+    [content, files, crossRefRegistry, locale]
+  );
+
   const filesRef = useRef(files);
   filesRef.current = files;
   const isFirstRender = useRef(true);
@@ -424,11 +428,11 @@ export function useMarkdownAstPipeline({
 
     const parseAndRender = async () => {
       setIsRendering(true);
+      const registry = crossRefRegistry;
       const frontmatterLines = okfData.hasFrontmatter
         ? (content.slice(0, content.length - cleanBody.length).match(/\n/g) || []).length
         : 0;
 
-      const sourceBody = aiDiffResult.hasDiff ? aiDiffResult.markdown : cleanBody;
       const normalizedBody = normalizeMarkdownTabs(sourceBody);
 
       // 流水线处理：tabs -> emoji -> wiki -> def-lists -> footnotes -> inline-svg -> math
@@ -439,8 +443,6 @@ export function useMarkdownAstPipeline({
         openLabel: t('wikiEmbedOpen', locale),
         embedLabel: t('wikiEmbedBadge', locale),
       });
-      const registry = buildCrossReferenceRegistry(sourceBody, locale);
-      setCrossRefRegistry(registry);
       const { markdown: bodyWithDefLists } = processMarkdownDefinitionLists(bodyWithWiki);
       const { markdown: bodyWithFootnotes } = processMarkdownFootnotes(bodyWithDefLists, {
         sectionTitle: t('footnotes', locale),
@@ -909,6 +911,7 @@ export function useMarkdownAstPipeline({
         const html = marked.parser([token], { renderer: customRenderer });
         const htmlWithMath = restoreMarkdownMath(html, mathSlots);
         if (!htmlWithMath.trim()) return;
+        const sanitizedHtml = sanitizeDiagramHtml(htmlWithMath);
         const duration = typeof performance !== 'undefined' ? performance.now() - startTime : 0;
         const blockId = `block-html-${counter++}`;
         renderTimeBudgetRegistry.recordTime(blockId, 'html', duration, startLine, endLine);
@@ -929,7 +932,7 @@ export function useMarkdownAstPipeline({
           startLine,
           endLine,
           isVirtualDiffDeleted,
-          renderedHtml: sanitizeDiagramHtml(htmlWithMath),
+          renderedHtml: sanitizedHtml,
         });
       };
 
@@ -1284,7 +1287,7 @@ export function useMarkdownAstPipeline({
       }
 
       if (!isCancelled) {
-        // 增量引用稳定化：对内容未发生改变的块，复用前一次渲染的同一个对象引用，彻底阻断子树无效重渲染
+        // 对内容和行范围未变的块复用数据对象引用；整篇分词与块处理已在此前完成
         const prevBlocks = prevBlocksRef.current;
         const prevHashMap = new Map<string, RenderedBlock>();
         for (const pb of prevBlocks) {
@@ -1320,7 +1323,7 @@ export function useMarkdownAstPipeline({
       isCancelled = true;
       clearTimeout(timer);
     };
-  }, [content, okfData, aiDiffResult, locale, isDarkTheme, theme]);
+  }, [content, okfData, aiDiffResult, sourceBody, crossRefRegistry, locale, isDarkTheme, theme]);
 
   return {
     blocks,

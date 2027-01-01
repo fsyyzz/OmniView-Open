@@ -20,6 +20,11 @@ assert.strictEqual(detectDelimiter('id,name,age\n1,Alice,25'), ',', '逗号分�
 assert.strictEqual(detectDelimiter('id\tname\tage\n1\tAlice\t25'), '\t', '制表符 TSV 探测失败');
 assert.strictEqual(detectDelimiter('id;name;age\n1;Alice;25'), ';', '分号分隔符探测失败');
 assert.strictEqual(detectDelimiter('id|name|age\n1|Alice|25'), '|', '竖线分隔符探测失败');
+assert.strictEqual(
+  detectDelimiter('"Last, First";Age\n"Smith, Alice";34'),
+  ';',
+  '引号内的逗号不应影响分隔符探测'
+);
 console.log('✅ 分隔符自动嗅探测试全部通过');
 
 // 2. 基础 RFC 4180 CSV 解析测试
@@ -50,8 +55,19 @@ assert.strictEqual(result2.rows[0][2], 'Line 1\nLine 2 with "quotes"', '多行�
 assert.strictEqual(result2.rows[0][3], 'Beijing, China', '位置单元格解析错误');
 console.log('✅ RFC 4180 双引号与换行转义测试通过');
 
-// 4. 列数不齐平时的自动补全与归一化测试
-console.log('--- 测试 4: 列数归一化与不齐补空 ---');
+// 4. 字段首尾空格必须在解析与序列化往返中保留
+console.log('--- 测试 4: 保留 CSV 字段首尾空格 ---');
+const whitespaceValues = ['  quoted value  ', '  unquoted value  '];
+const whitespaceCsv = `name,quoted,unquoted\nAlice,"${whitespaceValues[0]}",${whitespaceValues[1]}`;
+const whitespaceParsed = parseCsv(whitespaceCsv);
+assert.strictEqual(whitespaceParsed.rows[0][1], whitespaceValues[0], '带引号字段首尾空格应保留');
+assert.strictEqual(whitespaceParsed.rows[0][2], whitespaceValues[1], '未加引号字段首尾空格应保留');
+const whitespaceRoundTrip = parseCsv(serializeCsv(['quoted', 'unquoted'], [whitespaceValues]));
+assert.deepStrictEqual(whitespaceRoundTrip.rows[0], whitespaceValues, '序列化往返应保留首尾空格');
+console.log('✅ CSV 字段首尾空格保留测试通过');
+
+// 5. 列数不齐平时的自动补全与归一化测试
+console.log('--- 测试 5: 列数归一化与不齐补空 ---');
 const jaggedCsv = `A,B,C,D
 1,2
 3,4,5,6,7`;
@@ -64,8 +80,8 @@ assert.strictEqual(result3.rows[0].length, 5, '第一行未填充至最大列数
 assert.strictEqual(result3.rows[0][2], '', '未填充空字符串');
 console.log('✅ 参差列宽对齐与归一化测试通过');
 
-// 5. CSV 反向序列化测试 (serializeCsv)
-console.log('--- 测试 5: 反向序列化与单元格引号包裹 ---');
+// 6. CSV 反向序列化测试 (serializeCsv)
+console.log('--- 测试 6: 反向序列化与单元格引号包裹 ---');
 const headersToSerialize = ['Name', 'Address', 'Notes'];
 const rowsToSerialize = [
   ['Alice', '123 Main St, Apt 4', 'Said "Hello"'],
@@ -78,8 +94,8 @@ assert.ok(serialized.includes('"Said ""Hello"""'), '含双引号字段转义错�
 assert.ok(serialized.includes('Simple Road'), '普通字段被不必要地包裹');
 console.log('✅ CSV 反向序列化测试通过');
 
-// 6. 导出为 JSON 格式测试 (exportToJson)
-console.log('--- 测试 6: 导出为 JSON 并保留数值推断 ---');
+// 7. 导出为 JSON 格式测试 (exportToJson)
+console.log('--- 测试 7: 导出为 JSON 并保留数值推断 ---');
 const jsonHeaders = ['id', 'name', 'score', 'zipCode'];
 const jsonRows = [
   ['101', 'Alice', '98.5', '010100'],
@@ -95,8 +111,8 @@ assert.strictEqual(parsedJson[0].zipCode, '010100', '前导零编码被错误转
 assert.strictEqual(parsedJson[0].name, 'Alice', '字符串解析错误');
 console.log('✅ JSON 导出与数字类型智能推导测试通过');
 
-// 7. 导出为 Markdown 表格测试 (exportToMarkdown)
-console.log('--- 测试 7: 导出为 Markdown 表格并转义管道符 ---');
+// 8. 导出为 Markdown 表格测试 (exportToMarkdown)
+console.log('--- 测试 8: 导出为 Markdown 表格并转义管道符 ---');
 const mdHeaders = ['Feature', 'Syntax', 'Status'];
 const mdRows = [
   ['Bitwise OR', 'a | b', 'Supported'],
@@ -110,11 +126,11 @@ assert.ok(markdownTable.includes('a \\| b'), '单元格内部竖线管道符未�
 assert.ok(!markdownTable.includes('Multi\nLine'), '单元格换行未被清理为单行');
 console.log('✅ Markdown 表格导出与特殊字符转义测试通过');
 
-// 8. 边界输入容错测试
-console.log('--- 测试 8: 极限与空值边界容错 ---');
+// 9. 边界输入容错测试
+console.log('--- 测试 9: 极限与空值边界容错 ---');
 const emptyResult = parseCsv('');
 assert.deepStrictEqual(emptyResult.rows, [], '空输入应返回空行数组');
 assert.strictEqual(exportToMarkdown([], []), '', '空表头应返回空字符串');
 console.log('✅ 极限边界容错测试通过');
 
-console.log('🎉 全部 8 组 CSV / TSV 数据引擎测试用例 100% 通过！\n');
+console.log('🎉 全部 9 组 CSV / TSV 数据引擎测试用例 100% 通过！\n');

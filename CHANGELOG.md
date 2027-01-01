@@ -8,6 +8,13 @@
 
 ---
 
+## [1.5.2] - 2027-01-01
+
+> [!TIP] v1.5.2 多格式 Viewer 稳定性优化
+> 1. **Markdown 与 SVG 工作台**：完善视口渲染、引用刷新、SVG 画布尺寸编辑和导入导出路径，并补充可复现性能基准。
+> 2. **数据与文件驱动**：为 XLSX 增加密集单元格容量保护和分页；修复 CSV 字段空格丢失及引号内分隔符误判。
+> 3. **交互反馈与验证**：修正多个 Viewer 的剪贴板成功/失败反馈，并补充相关回归测试与设计文档。
+
 ## [1.5.1] - 2027-01-01
 
 > [!TIP] v1.5.1 打包兼容性修复
@@ -127,22 +134,5 @@
 
 ---
 
-## [1.4.53] - 2026-11-21
-
-> [!TIP] v1.4.53 核心升级亮点
-> **EPUB 2/3 导航与资源解析深度升级、全书正文高亮搜索、书签/批注工具侧边栏与阅读状态持久化全面交付**：
-> 1. **EPUB 3 嵌套导航 (`nav.xhtml`) 与 EPUB 2 NCX 优雅回退 (`epubEngine.ts`)**：
->    - 优先读取 EPUB 3 `nav.xhtml` 结构并保留多级嵌套子目录，当缺失时自动无缝回退解析 EPUB 2 `toc.ncx`；统一将导航路径归一化为 ZIP 规范路径，杜绝相对路径层级错位；
->    - 解析并安全内联章节样式表与包内相对图片/SVG 资源（转换为 Data URL），支持跨章节锚点与脚注互跳。
-> 2. **全书正文搜索与上下文定位 (`epubEngine.ts`, `EpubToolsSidebar.tsx`, `EpubViewer.tsx`)**：
->    - 新增 `searchEpubBook` 纯前端全文搜索算法，支持按章节索引提取上下文文本片段，并在阅读视图中快速直达目标章节与锚定高亮。
-> 3. **书签、划线高亮与阅读笔记侧栏与状态持久化 (`EpubToolsSidebar.tsx`, `epubSettingsStorage.ts`, `useEpubReader.ts`)**：
->    - 新增独立阅读工具侧边栏，支持按书籍维度管理书签标记、选中文本划线及富文本笔记；
->    - 持久化层增加 `omniview:epub:annotations` 独立存储分区，与 `omniview:epub:progress` 阅读进度实现双轨持久化与断点秒级还原。
-> 4. **文档对齐与自动化测试回归 (`docs/*`, `tests/test-epub-engine.mjs`)**：
->    - 同步更新系统架构、驱动矩阵与持久化设计文档；完善全量 13 项 EPUB 引擎、导航、搜索与批注持久化自动化测试。
-
----
-
 > [!NOTE] 历史版本归档提示
-> 为保障发布日志可读性，本文仅保留最近 **10 个版本节**。`v1.4.52` 及更早的历史版本发布说明已归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。
+> 为保障发布日志可读性，本文仅保留最近 **10 个版本节**。更早的历史版本发布说明已归档至 Git 提交历史与 [GitHub Releases](https://github.com/fsyyzz/OmniView/releases)。

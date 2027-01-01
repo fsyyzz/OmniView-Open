@@ -11,6 +11,7 @@ import {
   Columns,
   Copy,
   Check,
+  X,
   RotateCcw,
   Plus,
   Heading1,
@@ -148,6 +149,7 @@ export const MindmapViewer: React.FC<MindmapViewerProps> = ({
   });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+  const [copyFailed, setCopyFailed] = useState<boolean>(false);
   const [isSynced, setIsSynced] = useState<boolean>(true);
 
   const [headerRef, headerWidth] = useContainerWidth<HTMLElement>(800);
@@ -286,10 +288,18 @@ export const MindmapViewer: React.FC<MindmapViewerProps> = ({
     window.addEventListener('mouseup', handleMouseUp);
   };
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(localCode);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(localCode);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error('[OmniView Mindmap] Failed to copy source:', error);
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   };
 
   const handleResetTemplate = () => {
@@ -525,11 +535,11 @@ export const MindmapViewer: React.FC<MindmapViewerProps> = ({
               color: 'var(--ov-text)',
             }}
             className={`flex items-center gap-1 ${showCopyText ? 'px-2.5 py-1' : 'p-1.5'} rounded border transition shrink-0 font-medium hover:border-[var(--ov-accent)]`}
-            title="复制思维导图 Markdown 源码"
-            aria-label="复制源码"
+            title={copyFailed ? '复制失败，请检查剪贴板权限' : '复制思维导图 Markdown 源码'}
+            aria-label={copyFailed ? '复制失败，请检查剪贴板权限' : '复制源码'}
           >
-            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-            {showCopyText && <span>{copied ? '已复制' : '复制源码'}</span>}
+            {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : copyFailed ? <X className="w-3.5 h-3.5 text-[var(--ov-danger)]" /> : <Copy className="w-3.5 h-3.5" />}
+            {showCopyText && <span>{copyFailed ? '复制失败' : copied ? '已复制' : '复制源码'}</span>}
           </button>
 
           {onOpenSettings && (

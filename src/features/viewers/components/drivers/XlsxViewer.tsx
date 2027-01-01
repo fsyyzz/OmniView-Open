@@ -32,7 +32,7 @@ import {
   type ParsedXlsxWorkbook,
   type XlsxWorksheet,
 } from '../../lib/xlsxEngine';
-import { profileAllColumns, ColumnProfile } from './csv/csvProfiling';
+import { profileColumn, ColumnProfile } from './csv/csvProfiling';
 import { ColumnProfileModal } from './csv/ColumnProfileModal';
 import type { ThemeId } from '../../../../shared/types';
 import { type Locale } from '../../../../shared/lib/i18n';
@@ -79,6 +79,7 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({
   const [showInfo, setShowInfo] = useState<boolean>(false);
   const [showExportMenu, setShowExportMenu] = useState<boolean>(false);
   const [copiedSheet, setCopiedSheet] = useState<boolean>(false);
+  const [copySheetFailed, setCopySheetFailed] = useState<boolean>(false);
   const [selectedProfileCol, setSelectedProfileCol] = useState<number | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -179,14 +180,19 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({
   }, [currentSheet]);
 
   // 列级画像与统计分析 (Profiling)
-  const columnProfiles = useMemo<ColumnProfile[]>(() => {
-    if (!displayHeaders.length || !dataRows.length) return [];
+  const selectedColumnProfile = useMemo<ColumnProfile | null>(() => {
+    if (
+      selectedProfileCol === null ||
+      !displayHeaders[selectedProfileCol] ||
+      !dataRows.length
+    ) return null;
     try {
-      return profileAllColumns(displayHeaders, dataRows);
+      const values = dataRows.map(row => row[selectedProfileCol] ?? '');
+      return profileColumn(displayHeaders[selectedProfileCol], values, selectedProfileCol);
     } catch {
-      return [];
+      return null;
     }
-  }, [displayHeaders, dataRows]);
+  }, [dataRows, displayHeaders, selectedProfileCol]);
 
   // 同步 Univer 内部单元格/公式编辑回主工作簿状态与持久化快照
   const handleWorkbookChange = useCallback(
@@ -202,12 +208,20 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({
   );
 
   // 一键复制当前工作表为 TSV (可直接粘贴到 Excel / 飞书 / Notion)
-  const handleCopySheet = () => {
+  const handleCopySheet = async () => {
     if (!currentSheet) return;
     const tsv = exportSheetToCsv(currentSheet, '\t');
-    navigator.clipboard.writeText(tsv);
-    setCopiedSheet(true);
-    setTimeout(() => setCopiedSheet(false), 1500);
+    try {
+      await navigator.clipboard.writeText(tsv);
+      setCopiedSheet(true);
+      setCopySheetFailed(false);
+      setTimeout(() => setCopiedSheet(false), 1500);
+    } catch (error) {
+      console.error('[OmniView XLSX] Failed to copy worksheet:', error);
+      setCopiedSheet(false);
+      setCopySheetFailed(true);
+      setTimeout(() => setCopySheetFailed(false), 2500);
+    }
   };
 
   // 排序切换
@@ -420,14 +434,16 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({
               color: 'var(--ov-text-secondary)',
             }}
             className="flex items-center gap-1 px-2 py-1 text-xs rounded border hover:text-[var(--ov-text)] hover:bg-[var(--ov-surface-hover,rgba(150,150,150,0.1))] transition"
-            title="复制当前工作表全部数据 (TSV)"
+            title={copySheetFailed ? '复制失败，请检查剪贴板权限' : '复制当前工作表全部数据 (TSV)'}
           >
             {copiedSheet ? (
               <Check className="w-3.5 h-3.5 text-emerald-400" />
             ) : (
               <Copy className="w-3.5 h-3.5" />
             )}
-            <span className="hidden xl:inline">{copiedSheet ? '已复制' : '复制表'}</span>
+            <span className="hidden xl:inline">
+              {copySheetFailed ? '复制失败' : copiedSheet ? '已复制' : '复制表'}
+            </span>
           </button>
 
           {/* 导出下拉菜单 */}
@@ -585,7 +601,6 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({
                 sortCol={sortCol}
                 sortAsc={sortAsc}
                 onSortColumn={handleSort}
-                columnProfiles={columnProfiles}
                 onOpenColumnProfile={colIdx => setSelectedProfileCol(colIdx)}
                 onWorkbookChange={handleWorkbookChange}
               />
@@ -595,9 +610,9 @@ export const XlsxViewer: React.FC<XlsxViewerProps> = ({
       </div>
 
       {/* 列数据画像透视模态框 */}
-      {selectedProfileCol !== null && columnProfiles[selectedProfileCol] && (
+      {selectedProfileCol !== null && selectedColumnProfile && (
         <ColumnProfileModal
-          profile={columnProfiles[selectedProfileCol]}
+          profile={selectedColumnProfile}
           locale={locale}
           onClose={() => setSelectedProfileCol(null)}
           onSortAsc={colIdx => {

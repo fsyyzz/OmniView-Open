@@ -487,7 +487,7 @@ export function filterAndSortWorksheetRows(options: {
   sortAsc?: boolean;
 }): number[] {
   const { sheet, totalRows, columnFilters = {}, sortCol = null, sortAsc = true } = options;
-  const maxRows = Math.min(Math.max(totalRows, 1), 200);
+  const maxRows = Math.max(totalRows, 1);
   const allIndices = Array.from({ length: maxRows }, (_, idx) => idx);
   if (maxRows <= 1) return allIndices;
 
@@ -509,9 +509,7 @@ export function filterAndSortWorksheetRows(options: {
 
   for (const rIdx of bodyIndices) {
     const rowData = sheet.rows?.[rIdx];
-    const hasDataInCells =
-      (rowData && rowData.some(c => String(c ?? '').trim() !== '')) ||
-      Object.values(sheet.cells || {}).some(cell => cell.row === rIdx && String(cell.value ?? '').trim() !== '');
+    const hasDataInCells = rowData?.some(c => String(c ?? '').trim() !== '') ?? false;
 
     if (!hasDataInCells) {
       emptyBody.push(rIdx);
@@ -564,6 +562,17 @@ export function filterAndSortWorksheetRows(options: {
   }
 
   return [headerRow, ...nonEmptyBody, ...emptyBody];
+}
+
+export function paginateRowIndices(
+  rowIndices: number[],
+  page: number,
+  pageSize: number
+): number[] {
+  const safePageSize = Math.max(1, Math.floor(pageSize));
+  const safePage = Math.max(1, Math.floor(page));
+  const start = (safePage - 1) * safePageSize;
+  return rowIndices.slice(start, start + safePageSize);
 }
 
 /**

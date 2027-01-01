@@ -8,59 +8,51 @@
 
 ## 1. 架构总览与流水线阶段
 
-OmniView Markdown 引擎并非简单的纯 HTML 转换器，而是面向企业级架构文档、学术论文与超长技术规格书设计的**块级虚拟化与增量响应式渲染管道**。
+OmniView Markdown 引擎是面向技术文档的分块解析与视口渲染管道。重型块按视口挂载；当前解析仍以整篇文档为单位。
 
 ```mermaid
 flowchart TD
-    Raw["Markdown 原始文本 (Raw String)"] --> Tokenizer["Marked Lexer<br/>(AST Token 分词器)"]
-    
-    subgraph Pipeline ["Markdown 块级处理流水线 (Pipeline)"]
-        Tokenizer --> Fingerprint["计算块级指纹 & 行号锚点<br/>(hash + startLine..endLine)"]
-        Fingerprint --> Diff{"脏标记比对<br/>(Dirty Cache Checking)"}
-        Diff -- 命中复用 --> Reuse["复用稳定块引用 (Zero Re-render)"]
-        Diff -- 发生变动 --> ParseBlock["增量编译目标块"]
-        
-        ParseBlock --> MathExt["KaTeX 矢量数学公式转换 ($...$ / $$...$$)"]
-        ParseBlock --> WikiExt["WikiLink 双向链接与引用解析 ([[Page#Anchor]])"]
-        ParseBlock --> DiagExt["嵌入式图表分流 (Mermaid / PlantUML / Graphviz / SVG / DomainStory)"]
-        ParseBlock --> TableExt["高交互响应式表格 (排序 / 过滤 / 列宽拖拽)"]
-        ParseBlock --> CodeExt["Prism.js 语法着色与 Word 2 列表格复制"]
-    end
-
-    Reuse --> VEngine["可卸载懒视口渲染引擎 (LazyViewportBlock)"]
-    MathExt --> VEngine
-    DiagExt --> VEngine
-    TableExt --> VEngine
-    CodeExt --> VEngine
-
-    VEngine --> Budget["毫秒级耗时监控 (RenderTimeBudgetRegistry)"]
-    VEngine --> Sanitize["DOMPurify 严格白名单清洗"]
-    Sanitize --> DOM["挂载至 DOM 容器"]
+    Raw["Markdown 原始文本"] --> Preprocess["扩展语法预处理"]
+    Preprocess --> Lexer["整篇 Marked Lexer 分词"]
+    Lexer --> BlockProcess["按 Token 生成 RenderedBlock"]
+    BlockProcess --> Sanitize["HTML 块解析与 DOMPurify 清洗"]
+    BlockProcess --> Heavy["图表 / 表格 / 代码块描述"]
+    Sanitize --> Fingerprint["内容指纹与行号锚点"]
+    Heavy --> Fingerprint
+    Fingerprint --> Reconcile["复用内容未变的块对象引用"]
+    Reconcile --> ReactList["React 块列表"]
+    ReactList --> Viewport{"是否进入视口预加载范围"}
+    Viewport -->|是| Mount["挂载重型块"]
+    Viewport -->|否| Placeholder["高度占位"]
+    Mount --> Observe["记录 HTML 块同步处理耗时"]
 ```
 
 ---
 
-## 2. 块级指纹与增量脏标记复用机制 (Incremental Diffing)
+## 2. 块级指纹与对象引用复用 (Block Fingerprint Reconciliation)
 
-为解决长文档（10,000+ 行）因微小按键或划词导致全篇整树卡顿的问题，系统引入 AST 块指纹机制：
+系统使用块指纹识别内容与行范围未变的块，供后续渲染复用其数据对象：
 
 1. **唯一块 ID 生成**: 结合块类型、起始行、终止行及文本内容的哈希计算唯一指纹：
    $$\text{BlockFingerprint} = \text{hash}(\text{type} + \text{startLine} + \text{endLine} + \text{rawText})$$
-2. **块级引用复用**: 在 React 渲染树中，未发生变更的静态文本段落、高开销图表或表格直接复用上一轮的 React Element 引用，彻底阻断无效的子组件生命周期更新；
+2. **块级引用复用**: 对内容与行范围未变的块复用上一轮 `RenderedBlock` 对象引用；它不跳过全篇分词或当前轮块处理；
 3. **行号精确锚定**: 每个 Token 均携带准确的 `startLine` 与 `endLine`，支持双向交互：
    - 预览区双击/选中触发 `onOpenSourceAtLine(startLine)`；
    - 宿主编辑器光标变动触发滚动监听（`useScrollHeadingSpy`）并在大纲树实时高亮当前章节。
+
+> [!IMPORTANT] 当前增量复用边界
+> 编辑后仍会对整篇正文执行预处理和 `marked.lexer`；块指纹在分词、块处理完成后复用未变块的对象引用，主要减少 React 子树更新，并未实现增量分词。因此，10,000 行文档的解析冷启动和编辑延迟必须通过基准单独验收，不能仅凭块引用复用推断已达标。
 
 ---
 
 ## 3. 性能预算与慢块监控体系 (`renderTimeBudget.ts`)
 
-为了对重型图表（如含数百个节点的 Mermaid 流程图或庞大 Graphviz DOT 状态机）保持可观测性与系统韧性，引擎内置了实时毫秒级性能监控：
+当前监控记录每个普通 HTML 块的同步 `marked.parser`、数学占位恢复和 DOMPurify 清洗耗时。异步图表渲染、React 提交耗时、整篇预处理/分词耗时与内存尚未纳入此指标：
 
 ```typescript
 export class RenderTimeBudgetRegistry {
-  /** 默认单块渲染耗时门限 (800ms) */
-  private defaultBudgetMs = 800;
+  /** 默认单块同步 HTML 处理门限 (80ms) */
+  private defaultBudgetMs = 80;
   
   /** 记录单块实际耗时 */
   recordTime(blockId: string, type: string, durationMs: number, startLine?: number, endLine?: number): void;
@@ -70,8 +62,11 @@ export class RenderTimeBudgetRegistry {
 }
 ```
 
-- **慢块告警徽章**: 当某个复杂渲染块耗时超过 800ms 时，大纲树中对应章节自动打上黄色性能警示图标，提示作者优化图表结构；
-- **异步卸载保护**: 结合 `LazyViewportBlock`，当超长文档中的重型图表滚出视口超过 2 屏时，自动卸载底层渲染实例，将内存归还给浏览器/VS Code Webview，滚动回视口时依据 `blockHeightCache` 高度记忆池瞬间恢复，确保零布局抖动 (Zero Cumulative Layout Shift)。
+- **慢块告警徽章**: 当 HTML 块的同步处理耗时达到 80ms 时，大纲对应行显示性能提示；该提示不代表图表异步渲染完成时间。
+- **预处理快速路径**: Emoji、WikiLink、定义列表、脚注、数学、Tabs 与交叉引用阶段先检查语法标记；不存在对应标记时直接返回，避免代码段保护、逐行拆分或注册表扫描。这只跳过无关扩展处理，不改变整篇 Marked 分词。
+- **视口挂载与卸载**: 重型块进入视口前 1500px 开始挂载；启用「离屏复杂元素懒卸载」时，离开 2500px 保护范围后回到高度占位。全选、搜索、打印和导出等显式 eager 操作会强制挂载相关块。高度缓存用于降低滚动布局偏移，不保证 CLS 为零。
+- **浏览器基准**: 运行 `npm run dev` 后打开 `/benchmarks/markdown-performance.html`，可比较 10,000 行/50 个 Mermaid 块的初次 AST 流水线耗时与单行编辑耗时，并记录解析块数、长任务和浏览器可用时的堆内存。该基准不包含图表异步绘制、视口滚动帧率或重挂载耗时；这些端到端指标仍待专项测量。
+- **性能结论边界**: 基准结果受浏览器、设备和热身状态影响；当前 80ms 是 HTML 块同步处理告警阈值，不是全篇解析或首屏性能承诺。
 
 ---
 

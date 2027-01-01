@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Copy,
   Check,
+  X,
   Search,
   ChevronsUpDown,
   ChevronsDownUp,
@@ -235,6 +236,7 @@ export const JsonTreeView: React.FC<JsonTreeViewProps> = ({
   locale = 'zh-CN',
 }) => {
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [copyPathFailed, setCopyPathFailed] = useState(false);
 
   // 初始化展开前 2 层
   const initialExpandedKeys = useMemo(() => {
@@ -292,10 +294,18 @@ export const JsonTreeView: React.FC<JsonTreeViewProps> = ({
     setExpandedKeys(new Set(['$']));
   }, []);
 
-  const handleCopyPath = useCallback((path: string) => {
-    navigator.clipboard.writeText(path);
-    setCopiedPath(path);
-    setTimeout(() => setCopiedPath(null), 2000);
+  const handleCopyPath = useCallback(async (path: string) => {
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopiedPath(path);
+      setCopyPathFailed(false);
+      setTimeout(() => setCopiedPath(null), 2000);
+    } catch (error) {
+      console.error('[OmniView JSON] Failed to copy JSONPath:', error);
+      setCopiedPath(null);
+      setCopyPathFailed(true);
+      setTimeout(() => setCopyPathFailed(false), 2500);
+    }
   }, []);
 
   return (
@@ -345,10 +355,10 @@ export const JsonTreeView: React.FC<JsonTreeViewProps> = ({
         </div>
 
         {/* 最近复制的 JSONPath 提示 */}
-        {copiedPath && (
-          <div className="flex items-center gap-1 text-[11px] text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/80 animate-in fade-in">
-            <Check className="w-3 h-3" />
-            <span>已复制: {copiedPath}</span>
+        {(copiedPath || copyPathFailed) && (
+          <div className={`flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border animate-in fade-in ${copyPathFailed ? 'text-[var(--ov-danger)] border-[var(--ov-danger)]' : 'text-emerald-400 bg-emerald-950/60 border-emerald-800/80'}`}>
+            {copyPathFailed ? <X className="w-3 h-3" /> : <Check className="w-3 h-3" />}
+            <span>{copyPathFailed ? '复制失败，请检查剪贴板权限' : `已复制: ${copiedPath}`}</span>
           </div>
         )}
       </div>

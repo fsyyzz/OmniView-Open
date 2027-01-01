@@ -83,15 +83,24 @@ export const OkfHeaderCard: React.FC<OkfHeaderCardProps> = ({
 }) => {
   const [showRawYaml, setShowRawYaml] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   const typeConfig = getTypeTheme(metadata.type);
   const IconComponent = typeConfig.icon;
 
-  const handleCopyYaml = () => {
+  const handleCopyYaml = async () => {
     if (!rawYaml) return;
-    navigator.clipboard.writeText(rawYaml);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(rawYaml);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error('[OmniView OKF] Failed to copy YAML:', error);
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   };
 
   // 格式化时间戳
@@ -181,7 +190,7 @@ export const OkfHeaderCard: React.FC<OkfHeaderCardProps> = ({
                 color: 'var(--ov-text-secondary)',
               }}
               className="p-1.5 rounded transition border hover:text-[var(--ov-accent)]"
-              title="复制 YAML Frontmatter"
+              title={copyFailed ? '复制失败，请检查剪贴板权限' : '复制 YAML Frontmatter'}
             >
               {copied ? <Check size={13} className="text-emerald-500" /> : <Copy size={13} />}
             </button>

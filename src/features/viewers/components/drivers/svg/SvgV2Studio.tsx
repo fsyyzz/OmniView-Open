@@ -59,6 +59,7 @@ import {
 import { SvgV2LayersPanel } from './SvgV2LayersPanel';
 import { SvgV2Inspector } from './SvgV2Inspector';
 import { SvgV2Canvas } from './SvgV2Canvas';
+import { SvgCanvasSizeInput } from './SvgCanvasSizeInput';
 import { convertSvgToReact, exportSvgAsPng } from './svgUtils';
 
 export interface SvgV2StudioProps {
@@ -88,6 +89,8 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
 
   const [copiedJsx, setCopiedJsx] = useState(false);
   const [exportingPng, setExportingPng] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
+  const [operationWarning, setOperationWarning] = useState<string | null>(null);
 
   // ---- 右侧面板单选状态：'layers' | 'properties' | null (默认收缩，点击每次显示一个) ----
   const [activeRightTab, setActiveRightTab] = useState<'layers' | 'properties' | null>(null);
@@ -112,17 +115,21 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
   useEffect(() => {
     if (!shouldReloadFromHost(lastExportedContentRef.current, content)) return;
     loadedStateRef.current = { loaded: false, doc: null };
+    setOperationError(null);
+    setOperationWarning(null);
     let cancelled = false;
     runtime
       .loadFromSvg(content)
-      .then(() => {
+      .then((result) => {
         if (cancelled) return;
         // 加载即视为「已导出基线」：不回写，避免格式化差异打脏宿主
         loadedStateRef.current = { loaded: true, doc: runtime.currentDocument };
         lastExportedContentRef.current = content;
+        setOperationWarning(result.warnings.length > 0 ? result.warnings.join('；') : null);
       })
-      .catch(() => {
-        /* 保持 loaded=false：宁可不导出也不误清文件 */
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setOperationError(`SVG 加载失败：${error instanceof Error ? error.message : String(error)}`);
       });
     return () => {
       cancelled = true;
@@ -139,6 +146,7 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
       .exportToSvg()
       .then((svg) => {
         if (cancelled) return;
+        setOperationError(null);
         const firstEdit = exportCountRef.current === 0;
         exportCountRef.current += 1;
         loadedStateRef.current = { loaded: true, doc: document };
@@ -152,8 +160,9 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
         }
         if (svg !== content) onContentChange?.(svg);
       })
-      .catch(() => {
-        /* 导出失败不回写 */
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setOperationError(`SVG 自动保存失败：${error instanceof Error ? error.message : String(error)}`);
       });
     return () => {
       cancelled = true;
@@ -170,9 +179,12 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
         await navigator.clipboard.writeText(jsx);
         setCopiedJsx(true);
         setTimeout(() => setCopiedJsx(false), 2000);
+        setOperationError(null);
+      } else {
+        setOperationError('当前环境不支持剪贴板写入，无法复制 JSX。');
       }
-    } catch {
-      /* clipboard write ignored */
+    } catch (error: unknown) {
+      setOperationError(`复制 JSX 失败：${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
@@ -182,8 +194,9 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
       const svg = await runtime.exportToSvg();
       const pngName = fileName.endsWith('.svg') ? fileName.replace(/\.svg$/i, '.png') : `${fileName}.png`;
       await exportSvgAsPng(svg, pngName, 2);
-    } catch {
-      /* export failed ignored */
+      setOperationError(null);
+    } catch (error: unknown) {
+      setOperationError(`导出 PNG 失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setExportingPng(false);
     }
@@ -192,6 +205,18 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
   const selectedCount = selection.nodeIds.length;
   const canAlign = selectedCount >= 2;
   const canDistribute = selectedCount >= 3;
+  const canvasWidth = document.canvas?.width || document.canvas?.viewBox?.width || 800;
+  const canvasHeight = document.canvas?.height || document.canvas?.viewBox?.height || 600;
+
+  const commitCanvasWidth = (nextWidth: number) => {
+    const nextHeight = Math.max(16, Math.round(nextWidth * (canvasHeight / canvasWidth)));
+    execute('canvas.setSize', { width: nextWidth, height: nextHeight, mode: 'scale-content' });
+  };
+
+  const commitCanvasHeight = (nextHeight: number) => {
+    const nextWidth = Math.max(16, Math.round(nextHeight * (canvasWidth / canvasHeight)));
+    execute('canvas.setSize', { width: nextWidth, height: nextHeight, mode: 'scale-content' });
+  };
 
   return (
     <div className="flex h-full w-full bg-[var(--ov-bg)] text-[var(--ov-fg)]">
@@ -367,38 +392,18 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
               title="直接输入数值整体调整 SVG 图形尺寸（宽 × 高 px）"
             >
               <span className="text-[10px] text-[var(--ov-fg-muted)]">尺寸</span>
-              <input
-                type="number"
-                min={16}
-                max={8192}
-                aria-label="SVG 宽度"
-                value={Math.round(document.canvas?.width || document.canvas?.viewBox?.width || 800)}
+              <SvgCanvasSizeInput
+                label="SVG 宽度"
+                value={canvasWidth}
                 className="w-12 rounded border border-transparent bg-transparent px-1 text-right font-mono text-[11px] text-[var(--ov-fg)] hover:border-[var(--ov-border)] focus:border-[var(--ov-accent)] focus:bg-[var(--ov-surface)] focus:outline-none"
-                onChange={(e) => {
-                  const nextW = Math.max(16, Number(e.target.value));
-                  if (!Number.isFinite(nextW)) return;
-                  const curW = Math.max(16, document.canvas?.width || document.canvas?.viewBox?.width || 800);
-                  const curH = Math.max(16, document.canvas?.height || document.canvas?.viewBox?.height || 600);
-                  const nextH = Math.max(16, Math.round(nextW * (curH / curW)));
-                  execute('canvas.setSize', { width: nextW, height: nextH, mode: 'scale-content' });
-                }}
+                onCommit={commitCanvasWidth}
               />
               <span className="text-[10px] text-[var(--ov-fg-muted)]">×</span>
-              <input
-                type="number"
-                min={16}
-                max={8192}
-                aria-label="SVG 高度"
-                value={Math.round(document.canvas?.height || document.canvas?.viewBox?.height || 600)}
+              <SvgCanvasSizeInput
+                label="SVG 高度"
+                value={canvasHeight}
                 className="w-12 rounded border border-transparent bg-transparent px-1 text-right font-mono text-[11px] text-[var(--ov-fg)] hover:border-[var(--ov-border)] focus:border-[var(--ov-accent)] focus:bg-[var(--ov-surface)] focus:outline-none"
-                onChange={(e) => {
-                  const nextH = Math.max(16, Number(e.target.value));
-                  if (!Number.isFinite(nextH)) return;
-                  const curW = Math.max(16, document.canvas?.width || document.canvas?.viewBox?.width || 800);
-                  const curH = Math.max(16, document.canvas?.height || document.canvas?.viewBox?.height || 600);
-                  const nextW = Math.max(16, Math.round(nextH * (curW / curH)));
-                  execute('canvas.setSize', { width: nextW, height: nextH, mode: 'scale-content' });
-                }}
+                onCommit={commitCanvasHeight}
               />
             </div>
             <button
@@ -435,6 +440,38 @@ export const SvgV2Studio: React.FC<SvgV2StudioProps> = ({
 
         {/* 画布视口 */}
         <div className="relative flex-1 overflow-hidden">
+          {operationError && (
+            <div
+              role="alert"
+              className="absolute left-3 right-3 top-3 z-20 rounded border border-[var(--ov-danger)] bg-[var(--ov-panel)] px-3 py-2 text-xs text-[var(--ov-danger)] shadow-md"
+            >
+              {operationError}
+              <button
+                type="button"
+                aria-label="关闭错误提示"
+                className="ml-3 font-semibold hover:underline"
+                onClick={() => setOperationError(null)}
+              >
+                关闭
+              </button>
+            </div>
+          )}
+          {operationWarning && !operationError && (
+            <div
+              role="status"
+              className="absolute left-3 right-3 top-3 z-20 rounded border border-[var(--ov-border)] bg-[var(--ov-panel)] px-3 py-2 text-xs text-[var(--ov-fg-muted)] shadow-md"
+            >
+              {operationWarning}
+              <button
+                type="button"
+                aria-label="关闭提示"
+                className="ml-3 font-semibold hover:underline"
+                onClick={() => setOperationWarning(null)}
+              >
+                关闭
+              </button>
+            </div>
+          )}
           <SvgV2Canvas
             document={document}
             selection={selection}

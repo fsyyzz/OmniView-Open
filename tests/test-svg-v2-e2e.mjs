@@ -9,6 +9,8 @@ import assert from 'node:assert';
 import {
   createRuntime,
   createDocument,
+  createRectGeometry,
+  createSvgWasmBridge,
   appendToLayer,
   appendLayer,
   makePath,
@@ -236,6 +238,56 @@ it('空 viewBox 容错：无 viewBox 时安全回退至 width/height 且不抛�
   const serialized = await exportSvg(doc);
   assert.ok(serialized.includes('width="500"'));
   assert.ok(serialized.includes('viewBox="0 0 500 400"'));
+});
+
+it('默认保存保留隐藏图层与图元，显式 omitHiddenLayers 才移除隐藏内容', async () => {
+  const runtime = createRuntime();
+  runtime._doc = createDocument({ width: 100, height: 100 });
+  runtime.execute('object.createPath', {
+    geometry: createRectGeometry(10, 10, 20, 20),
+    fill: '#336699',
+  });
+  const pathId = runtime.currentSelection.nodeIds[0];
+  const layerId = runtime.currentDocument.layers[0];
+
+  runtime.execute('object.setVisible', { ids: [pathId], visible: false });
+  runtime.execute('layer.setVisibility', { id: layerId, visible: false });
+
+  const saved = await runtime.exportToSvg();
+  assert.ok(saved.includes(`id="${layerId}" visibility="hidden"`));
+  assert.ok(saved.includes(`id="${pathId}"`));
+  assert.ok(saved.includes('visibility="hidden"'));
+
+  const visibleOnly = await runtime.exportToSvg({ omitHiddenLayers: true });
+  assert.ok(!visibleOnly.includes(`id="${layerId}"`));
+  assert.ok(!visibleOnly.includes(`id="${pathId}"`));
+});
+
+it('SvgWasmBridge 接收 Worker 解析结果并返回 Document', async () => {
+  const expectedDocument = createDocument({ width: 120, height: 80 });
+  let onMessage;
+  const worker = {
+    addEventListener(type, listener) {
+      if (type === 'message') onMessage = listener;
+    },
+    postMessage(request) {
+      queueMicrotask(() => onMessage({
+        data: {
+          kind: 'parse',
+          id: request.id,
+          ok: true,
+          result: { document: expectedDocument, warnings: [] },
+        },
+      }));
+    },
+    terminate() {},
+  };
+  const bridge = createSvgWasmBridge({ workerFactory: () => worker });
+  const result = await bridge.parseDocument('<svg/>');
+
+  assert.strictEqual(result.document, expectedDocument);
+  assert.deepStrictEqual(result.warnings, []);
+  bridge.dispose();
 });
 
 // ============================================================================

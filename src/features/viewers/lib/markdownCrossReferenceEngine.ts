@@ -87,6 +87,7 @@ export function buildCrossReferenceRegistry(
 ): CrossReferenceRegistry {
   const registry = new CrossReferenceRegistry(locale);
   if (!markdown) return registry;
+  if (!/(?:label|id\s*=)/i.test(markdown)) return registry;
 
   const lines = markdown.split('\n');
   let eqCount = 0;

@@ -10,7 +10,7 @@
  * 检测并规范化各类开源 Markdown 标签页语法为 OmniView 原生 `> [!TABS]` 块
  */
 export function normalizeMarkdownTabs(content: string): string {
-  if (!content) return content;
+  if (!content || (!content.includes(':::') && !content.includes('==='))) return content;
 
   let result = content;
 

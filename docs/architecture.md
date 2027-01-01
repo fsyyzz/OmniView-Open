@@ -15,7 +15,7 @@ OmniView 致力于为 Visual Studio Code 开发者与现代 Web 工作台提供*
 2. **纯前端/离线优先 (100% Offline & Pure Frontend)**: 不依赖任何远端商业付费服务或后台 Node 进程，所有解析、布局运算、WASM 编译与渲染均在客户端沙箱就地完成；
 3. **安全纵深防御 (Defense in Depth)**: 全链路实施 DOMPurify 白名单过滤、CSP 强隔离与块级错误隔离，杜绝 XSS 注入与恶意脚本执行；
 4. **像素级 VS Code 视觉融合**: 100% 依托 `--ov-*` 语义化设计令牌，无缝吸附 VS Code 宿主原生 CSS 变量及第三方主题（如 One Dark Pro、Dracula、Tokyo Night 等）；
-5. **高性能稳帧与低内存占用**: 通过可卸载懒视口渲染 (`LazyViewportBlock`)、脏块指纹增量复用与高度记忆池，在万行长文档与百页书籍中维持 60 FPS 丝滑滚动与低内存开销。
+5. **视口资源控制**: 通过重型块懒挂载/按设置卸载 (`LazyViewportBlock`) 与高度记忆池降低长文档的离屏 DOM 开销；块指纹在整篇分词后复用未变数据对象，尚不构成增量分词。万行文档的帧率和内存目标需基准验证。
 
 ---
 
@@ -144,7 +144,7 @@ flowchart LR
 
 各驱动子系统的详细规范请查阅配套设计文档：
 - **格式驱动矩阵与生命周期**: 请参阅 [`docs/design/viewer-drivers.md`](./design/viewer-drivers.md)；
-- **Markdown 增量分词与渲染流水线**: 请参阅 [`docs/design/markdown-pipeline.md`](./design/markdown-pipeline.md)；
+- **Markdown 解析与渲染流水线**: 请参阅 [`docs/design/markdown-pipeline.md`](./design/markdown-pipeline.md)；
 - **持久化配置与存储子系统**: 请参阅 [`docs/design/persistence-storage.md`](./design/persistence-storage.md)。
 
 ### 5.1 Markdown 增强型块级管道 (Markdown Pipeline)
@@ -159,9 +159,10 @@ flowchart TD
     Lex --> B3["高交互响应式表格 (排序 / 列宽调整 / 导出)"]
     Lex --> B4["语法高亮代码块 (Prism.js + Word 2 列表格复制)"]
     
-    B1 & B2 & B3 & B4 --> Lazy["可卸载懒视口 (LazyViewportBlock)"]
-    Lazy --> Sanitize["DOMPurify 白名单净化"]
-    Sanitize --> View["挂载至 DOM 容器"]
+    B1 & B2 & B3 & B4 --> Lazy["重型块视口懒挂载 (LazyViewportBlock)"]
+    Lex --> Sanitize["HTML 块由 DOMPurify 白名单净化"]
+    Lazy --> View["挂载视口内重型块"]
+    Sanitize --> View
     View --> CaretTrack["镜像 DOM 光标像素级定位 (getCaretCoordinates)"]
     CaretTrack --> QuickAct["悬浮快速插入控制胶囊"]
 ```
@@ -210,10 +211,10 @@ flowchart TD
 ## 7. 性能工程与资源回收规范 (Performance & Optimization)
 
 1. **可卸载型懒视口管理 (`LazyViewportBlock`)**:
-   - 超长文档中，超出视口保护范围的重型图表自动卸载 DOM 与 WASM 资源；
-   - 依赖全局 `blockHeightCache` 记忆节点高度，滚动回视口时瞬间就位，达成零布局抖动 (Zero CLS)。
+   - 重型块进入视口前 1500px 开始挂载；启用离屏卸载设置时，离开 2500px 保护范围后回到高度占位；
+   - 全选等显式 eager 操作强制挂载全部块；高度缓存用于降低布局偏移，不承诺 CLS 为零。
 2. **慢块监控与耗时预算 (`renderTimeBudget`)**:
-   - 实时记录单块渲染耗时，超过 800ms 阈值在大纲树显式标红/标黄；
+   - 记录 HTML 块的同步解析、数学占位恢复与清洗耗时，达到 80ms 时在大纲树标记；不包含异步图表和整篇分词；
 3. **剪贴板 100% 同步流水线**:
    - 拦截复制事件，彻底消除外层 Tailwind 边框与交互手柄，为 Word/WPS 写入 300+ DPI Base64 极清图片与规范 2 列表格；
 4. **资源全生命周期回收**:

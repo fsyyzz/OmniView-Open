@@ -927,7 +927,7 @@ export const WorkbenchSettingsModal: React.FC<WorkbenchSettingsModalProps> = ({
                 <label className="flex items-center justify-between cursor-pointer p-2 rounded-lg bg-slate-850 hover:bg-slate-800 transition">
                   <div>
                     <div className="font-medium text-slate-200">离屏复杂元素懒卸载性能优化 (Lazy Viewport Unmount)</div>
-                    <div className="text-[10px] text-slate-400">超长文档中的离屏大型图表与代码块自动占位卸载，避免高内存开销并确保 60 FPS 滚动</div>
+                    <div className="text-[10px] text-slate-400">超长文档中的离屏大型图表与代码块回到高度占位，减少离屏 DOM 与渲染资源占用</div>
                   </div>
                   <input
                     type="checkbox"

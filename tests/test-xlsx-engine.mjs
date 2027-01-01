@@ -196,6 +196,7 @@ import {
   applyWorkbookColumnWidth,
   getColumnDistinctValues,
   filterAndSortWorksheetRows,
+  paginateRowIndices,
   calculateFrozenColumnLeftOffset,
 } from '../src/features/viewers/components/drivers/xlsx/xlsxToUniverAdapter.ts';
 import { isStaleModuleOrDispatcherError } from '../src/features/viewers/components/common/RenderErrorBoundary.tsx';
@@ -299,6 +300,18 @@ async function testColumnHeaderFilteringAndFreezing() {
   assert.equal(filteredByKeyword[0], 0);
   assert.equal(filteredByKeyword[1], 2, '关键字过滤应命中 rIdx=2 (CodeGraph 智能索引服务)');
 
+  const rowsBeyondFormerLimit = Array.from({ length: 250 }, (_, idx) => [String(idx)]);
+  const allRows = filterAndSortWorksheetRows({
+    sheet: { ...sheet1, rows: rowsBeyondFormerLimit },
+    totalRows: rowsBeyondFormerLimit.length,
+  });
+  assert.equal(allRows.length, 250, '排序与过滤应保留 200 行之后的数据');
+  assert.deepEqual(
+    paginateRowIndices(allRows, 2, 100),
+    allRows.slice(100, 200),
+    '分页应能访问原先被截断的后续行'
+  );
+
   // 4. 列冻结偏移量计算验证
   assert.equal(calculateFrozenColumnLeftOffset(0, 0, 48, 128), null, '未启用列冻结时应返回 null');
   assert.equal(calculateFrozenColumnLeftOffset(0, 2, 48, 128), 48, '第 0 列冻结偏移应为 48px');
@@ -393,11 +406,29 @@ async function testUniverExclusiveModeAndEditableUIContract() {
   assert.ok(univerViewerSrc.includes('handleResizeStart'), 'UniverSheetViewer 必须包含 handleResizeStart 列宽拖拽调整函数');
   assert.ok(univerViewerSrc.includes('handleResetColWidth'), 'UniverSheetViewer 必须包含 handleResetColWidth 双击恢复默认列宽');
   assert.ok(univerViewerSrc.includes('applyWorkbookColumnWidth'), 'UniverSheetViewer 必须调用 applyWorkbookColumnWidth 持久化列宽变更');
+  assert.ok(univerViewerSrc.includes('pagedRowIndices.map'), 'UniverSheetViewer 必须分页渲染完整工作表行');
+  assert.ok(univerViewerSrc.includes('handlePageChange'), 'UniverSheetViewer 必须提供工作表分页导航');
+  assert.ok(xlsxViewerSrc.includes('profileColumn('), 'XlsxViewer 应按需计算被打开列的画像');
+  assert.ok(!xlsxViewerSrc.includes('profileAllColumns('), 'XlsxViewer 不应在每次单元格编辑时重算所有列画像');
   console.log('  ✓ Excel 预览仅保留 Univer 工作台且开启可编辑/列过滤/列冻结/列宽拖拽契约通过');
+}
+
+function testDenseWorksheetDimensionGuard() {
+  const oversizedWorksheet = '<worksheet><dimension ref="A1:ZZ4000"/></worksheet>';
+  assert.throws(
+    () => parseWorksheetXml(
+      oversizedWorksheet,
+      { id: 'large', name: 'Large', sheetId: 1 },
+      []
+    ),
+    /工作表尺寸过大/,
+    '超出密集矩阵预算的工作表应明确失败，而不是继续分配内存'
+  );
 }
 
 async function runAll() {
   console.log('=== 开始执行 XLSX 渲染引擎自动化测试套件 ===');
+  testDenseWorksheetDimensionGuard();
   await testColLetterConversion();
   await testParseCellRef();
   await testSharedStringsParsing();
@@ -410,7 +441,7 @@ async function runAll() {
   await testColumnHeaderFilteringAndFreezing();
   await testColumnResizingAndPersistence();
   await testUniverExclusiveModeAndEditableUIContract();
-  console.log('=== XLSX 渲染引擎 12 项测试全部 PASSED ===\n');
+  console.log('=== XLSX 渲染引擎 13 项测试全部 PASSED ===\n');
 }
 
 runAll().catch(err => {

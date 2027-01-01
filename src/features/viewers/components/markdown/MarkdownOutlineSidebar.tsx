@@ -613,7 +613,7 @@ export const MarkdownOutlineSidebar: React.FC<MarkdownOutlineSidebarProps> = ({
                       {renderTimeBudgetRegistry.isLineSlow(heading.index + 1) && (
                         <span
                           className="shrink-0 text-amber-500 text-[10px] flex items-center gap-0.5 px-1 rounded bg-amber-500/10 font-mono"
-                          title={locale === 'zh-CN' ? '包含高耗时渲染块 (>800ms)' : 'Contains slow render block (>800ms)'}
+                          title={locale === 'zh-CN' ? '包含高耗时 HTML 块处理 (>80ms)' : 'Contains slow HTML block processing (>80ms)'}
                         >
                           <ZapOff size={9} />
                         </span>
@@ -731,7 +731,7 @@ export const MarkdownOutlineSidebar: React.FC<MarkdownOutlineSidebarProps> = ({
                       {isSlow && (
                         <span
                           className="shrink-0 text-amber-500 text-[10px] flex items-center gap-0.5 px-1 rounded bg-amber-500/10 font-mono"
-                          title={locale === 'zh-CN' ? '包含高耗时渲染块 (>800ms)' : 'Contains slow render block (>800ms)'}
+                          title={locale === 'zh-CN' ? '包含高耗时 HTML 块处理 (>80ms)' : 'Contains slow HTML block processing (>80ms)'}
                         >
                           <ZapOff size={9} />
                         </span>

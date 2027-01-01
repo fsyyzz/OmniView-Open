@@ -190,7 +190,7 @@
       <rect x="250" y="46" width="174" height="2" fill="#A855F7" opacity="0.4"/>
       <text x="250" y="70" fill="#CBD5E1" font-family="serif" font-size="10" opacity="0.9">在无网络的环境下，所有基于</text>
       <text x="250" y="86" fill="#CBD5E1" font-family="serif" font-size="10" opacity="0.9">WebAssembly 与本地规范的视图均</text>
-      <text x="250" y="102" fill="#CBD5E1" font-family="serif" font-size="10" opacity="0.9">可稳定保持 60 FPS 的流畅视口滚动。</text>
+      <text x="250" y="102" fill="#CBD5E1" font-family="serif" font-size="10" opacity="0.9">离屏重型块按需挂载，减少资源占用。</text>
       
       <!-- Typst / Formula Highlight Box -->
       <rect x="250" y="124" width="174" height="60" rx="4" fill="#090D16" stroke="#334155" stroke-width="1"/>

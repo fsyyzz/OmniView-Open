@@ -1,8 +1,8 @@
 /**
  * OmniView 渲染耗时预算与慢块监控体系 (Render Time Budget & Slow Block Registry)
  * 职责：
- * 1. 记录各个重块（Mermaid, Graphviz, PlantUML, Table, Math, Excalidraw 等）的解析与渲染耗时毫秒
- * 2. 对超过预算门限 (默认 800ms) 的重块进行标记与降级保护
+ * 1. 记录同步 HTML 块的解析、数学占位恢复与安全清洗耗时
+ * 2. 对超过预算门限的 HTML 块进行标记
  * 3. 向大纲导航提供慢块信息，在大纲中清晰标识慢块与耗时
  */
 
@@ -16,8 +16,8 @@ export interface BlockPerformanceMetric {
   timestamp: number;
 }
 
-// 默认单块渲染耗时预算门限 (毫秒)
-export const DEFAULT_BLOCK_TIME_BUDGET_MS = 800;
+// 默认同步 HTML 块处理预算门限 (毫秒)
+export const DEFAULT_BLOCK_TIME_BUDGET_MS = 80;
 
 // 全局内存单例指标仓储
 class RenderTimeBudgetRegistry {

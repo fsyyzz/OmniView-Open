@@ -1,8 +1,8 @@
 /**
  * OmniView SVG 编辑引擎 v2 — SvgWasmBridge 主线程门面 (M1)
  *
- * 单一职责：把对 Worker 的请求收敛为 Promise API；自动检测 usvg-wasm
- * 不可用并走 fallback。
+ * 单一职责：把对 Worker 的请求收敛为 Promise API；Worker/WASM 不可用时
+ * 由 importSvg 回退到主线程解析。
  *
  * @see docs/adr/0001-svg-edit-engine-v2-document-model.md §10
  */
@@ -13,6 +13,8 @@ import type {
   WorkerResponse,
 } from '../../../../../workers/svg.worker';
 import type { UsvgTree } from './types';
+import type { LoadResult } from '../runtime/types';
+import { usvgTreeToDocument } from './usvgTreeToDocument';
 
 // ============================================================================
 // 1. SvgWasmBridge 实现
@@ -64,6 +66,25 @@ export class SvgWasmBridgeImpl {
       throw new Error(resp.kind === 'parse' ? (resp.error ?? 'parse failed') : 'unexpected response');
     }
     return JSON.parse(resp.treeJson) as UsvgTree;
+  }
+
+  /** 解析 SVG → Document，Worker/WASM 不可用时由调用方决定是否回退。 */
+  async parseDocument(svg: string): Promise<LoadResult> {
+    const id = this.allocId();
+    const resp = await new Promise<WorkerResponse>((resolve, reject) => {
+      this.request({ kind: 'parse', id, svg }, 'parse', resolve, reject);
+    });
+    if (resp.kind !== 'parse' || !resp.ok) {
+      throw new Error(resp.kind === 'parse' ? (resp.error ?? 'parse failed') : 'unexpected response');
+    }
+    if (resp.result) return resp.result;
+    if (resp.treeJson) {
+      return {
+        document: usvgTreeToDocument(JSON.parse(resp.treeJson) as UsvgTree),
+        warnings: [],
+      };
+    }
+    throw new Error('parse response did not contain a document or tree');
   }
 
   /** 序列化 UsvgTree JSON → SVG 字符串。 */
@@ -127,6 +148,8 @@ export class SvgWasmBridgeImpl {
         entry.reject(new Error(`worker error: ${event.message ?? 'unknown'}`));
       }
       this.pending.clear();
+      this.worker?.terminate();
+      this.worker = null;
     });
     this.worker = w;
     return w;
@@ -144,7 +167,13 @@ export class SvgWasmBridgeImpl {
       reject(new Error(`SvgWasmBridge request ${kind}#${payload.id} timed out`));
     }, this.timeoutMs);
     this.pending.set(payload.id, { kind, resolve, reject, timer });
-    w.postMessage(payload);
+    try {
+      w.postMessage(payload);
+    } catch (error) {
+      this.pending.delete(payload.id);
+      clearTimeout(timer);
+      reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 }
 
@@ -153,14 +182,13 @@ export class SvgWasmBridgeImpl {
 // ============================================================================
 
 /**
- * 默认 worker 工厂。Vite 6 支持 `new Worker(new URL('./x.worker.ts', import.meta.url), { type: 'module' })`
- * 模式；M1 阶段引入 usvg-wasm 后该工厂才会真正启动。
+ * 默认 worker 工厂。Vite 会处理 `new Worker(new URL('./x.worker.ts', import.meta.url), { type: 'module' })`。
  *
  * 当前为骨架：返回一个会被 init 阶段立刻失败的 mock worker（产物缺失 → 走 fallback）。
  */
 function defaultWorkerFactory(): Worker {
   // Vite 在构建时会处理 `new Worker(new URL(...), { type: 'module' })` 模式。
-  // 这里直接构造；运行时若产物缺失，bridge.ping() 会通过 PongResponse.engine='fallback-dom' 告知调用方。
+  // WASM 产物缺失时，Worker 自身会继续尝试 DOMParser。
   const url = new URL('../../../../../workers/svg.worker.ts', import.meta.url);
   return new Worker(url, { type: 'module' });
 }

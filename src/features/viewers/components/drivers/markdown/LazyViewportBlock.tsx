@@ -1,6 +1,6 @@
 /**
- * 视口懒挂载容器：离屏时仅占位，进入 rootMargin 后挂载子树并保持挂载。
- * 内置 BlockHeightCache 记忆已渲染真实物理高度，彻底根除快速滚动时的累积布局偏移 (CLS = 0)
+ * 视口懒挂载容器：离屏时仅占位，进入 rootMargin 后挂载子树。
+ * 可按设置在离开保护范围后卸载；高度缓存用于降低快速滚动时的布局偏移。
  * 用于 Markdown 重块（图表 / 代码 / 表格），降低长文首屏 DOM 与引擎开销。
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -14,9 +14,9 @@ export interface LazyViewportBlockProps {
   minHeight?: number;
   /** IntersectionObserver 进入视口的提前量 (默认提前 1500px 开始挂载渲染) */
   rootMargin?: string;
-  /** IntersectionObserver 离开视口后允许卸载的保护缓冲边距 (默认不卸载以保证 Ctrl+A 全选与剪贴板复制完整性) */
+  /** IntersectionObserver 离开视口后允许卸载的保护缓冲边距 */
   unmountRootMargin?: string;
-  /** 是否允许离开视口后卸载回占位 (默认 false，避免破坏 Ctrl+A 全选与剪贴板复制) */
+  /** 是否允许离开视口后卸载回占位；全选时由父级强制挂载全部块 */
   allowUnmount?: boolean;
   /** 强制立即挂载（搜索 / 打印 / 导出 / 全选） */
   eager?: boolean;

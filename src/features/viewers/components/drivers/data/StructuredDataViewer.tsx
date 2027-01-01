@@ -77,6 +77,7 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isConverterOpen, setIsConverterOpen] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [topologySvg, setTopologySvg] = useState<string | null>(null);
 
   const [headerRef, headerWidth] = useContainerWidth<HTMLDivElement>(800);
@@ -194,10 +195,18 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
     }
   }, [topologyMermaid, viewMode, isDarkTheme, theme]);
 
-  const handleCopySource = useCallback(() => {
-    navigator.clipboard.writeText(localRawText);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+  const handleCopySource = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(localRawText);
+      setIsCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch (error) {
+      console.error('[OmniView Structured Data] Failed to copy source:', error);
+      setIsCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   }, [localRawText]);
 
   const handleCodeChange = useCallback((newText: string) => {
@@ -440,11 +449,11 @@ export const StructuredDataViewer: React.FC<StructuredDataViewerProps> = ({
               color: 'var(--ov-text)',
             }}
             className={`flex items-center gap-1 ${showCopyText ? 'px-2' : 'p-1.5'} py-1 rounded-md border text-[11px] transition cursor-pointer hover:border-[var(--ov-accent)]`}
-            title="复制原始源码"
-            aria-label="复制"
+            title={copyFailed ? '复制失败，请检查剪贴板权限' : '复制原始源码'}
+            aria-label={copyFailed ? '复制失败，请检查剪贴板权限' : '复制'}
           >
             {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            {showCopyText && <span>{isCopied ? '已复制' : '复制'}</span>}
+            {showCopyText && <span>{copyFailed ? '复制失败' : isCopied ? '已复制' : '复制'}</span>}
           </button>
 
           {/* 在 VS Code 原生编辑器中打开 */}

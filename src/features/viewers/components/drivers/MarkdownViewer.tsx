@@ -51,8 +51,6 @@ import { useDiagramBlockStates } from '../../hooks/useDiagramBlockStates';
 import { getMermaidConfig } from '../../../../shared/lib/mermaidConfig';
 import { loadStoredSettings } from '../../../../shared/lib/settingsStorage';
 import { cleanAndFormatDomForWordSync, cleanAndFormatDomForWord, isFullContainerSelection, sanitizePlainTextClipboard } from '../../lib/wordClipboardHelper';
-import { mermaidRenderCache, graphvizRenderCache } from '../../lib/diagramCache';
-import { graphvizRenderer } from '../../lib/graphvizRenderer';
 import { triggerDiagramToTextFocus } from '../../lib/diagramReactiveFocus';
 
 export type { RenderedBlock };
@@ -311,7 +309,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     };
   }, [onContentChange]);
 
-  // 全局 eagerMount 状态管理：支持搜索、打印、全选及空闲预热
+  // 全局 eagerMount 状态管理：支持搜索、打印与用户主动全选
   const [forceEagerAll, setForceEagerAll] = React.useState(false);
   const effectiveEagerMount = eagerMount || forceEagerAll;
 
@@ -322,57 +320,6 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   const isDarkThemeRef = useRef(isDarkTheme);
   isDarkThemeRef.current = isDarkTheme;
 
-  // 离屏图表后台空闲预热编译与挂载
-  useEffect(() => {
-    // 1. 在空闲时渐进式预热挂载所有离屏重块
-    const idleTimer = (window.requestIdleCallback || ((cb: () => void) => setTimeout(cb, 150)))(() => {
-      setForceEagerAll(true);
-    });
-
-    // 2. 在后台并发预热编译离屏 Mermaid 与 Graphviz 图表
-    const mermaidBlocks = blocks.filter(b => b.type === 'mermaid');
-    const graphvizBlocks = blocks.filter(b => b.type === 'graphviz');
-
-    const compileTimer = setTimeout(async () => {
-      const effectiveThemeKey = (theme as string) || (isDarkTheme ? 'dark' : 'light');
-      for (const b of mermaidBlocks) {
-        const cacheKey = mermaidRenderCache.makeKey('mermaid', b.raw, effectiveThemeKey);
-        if (!mermaidRenderCache.get(cacheKey) && !b.svgContent) {
-          try {
-            mermaid.initialize(getMermaidConfig(effectiveThemeKey));
-            const uniqueId = `mermaid-prewarm-${Math.random().toString(36).substr(2, 9)}`;
-            const { svg } = await mermaid.render(uniqueId, b.raw);
-            mermaidRenderCache.set(cacheKey, svg);
-            b.svgContent = svg;
-          } catch {
-            // 容错降级
-          }
-        }
-      }
-
-      for (const b of graphvizBlocks) {
-        if (!graphvizRenderCache.get(b.raw) && !b.svgContent) {
-          try {
-            const svg = await graphvizRenderer.render(b.raw, 'dot', effectiveThemeKey);
-            graphvizRenderCache.set(b.raw, svg);
-            b.svgContent = svg;
-          } catch {
-            // 容错降级
-          }
-        }
-      }
-    }, 80);
-
-    return () => {
-      clearTimeout(compileTimer);
-      if (window.cancelIdleCallback) {
-        window.cancelIdleCallback(idleTimer as any);
-      } else {
-        clearTimeout(idleTimer as any);
-      }
-    };
-  }, [blocks, isDarkTheme]);
-
   // 全局交互：Ctrl+A 精准全选 Markdown 正文区域与 Word/WPS 富文本清洗复制
   useEffect(() => {
     const container = containerRef.current;
@@ -381,6 +328,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
     // 鼠标点击或拖拽选择时，重置 Ctrl+A 全选标记
     const handleMouseDown = () => {
       isCtrlASelectAllRef.current = false;
+      setForceEagerAll(false);
     };
 
     // 4. 监听 Ctrl+A / Cmd+A：无论在 Web 独立应用还是 VS Code 插件 Webview 中，均仅精准全选中 Markdown 正文
@@ -735,7 +683,9 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
   }, [isDarkTheme, theme]);
 
   // 双击定位配置：若关闭则不显示双击提示
-  const isDoubleClickEditEnabled = loadStoredSettings().enableDoubleClickEdit ?? false;
+  const storedSettings = loadStoredSettings();
+  const isDoubleClickEditEnabled = storedSettings.enableDoubleClickEdit ?? false;
+  const allowLazyBlockUnmount = storedSettings.enableLazyBlockUnmount ?? true;
   const getBlockTitle = (startLine?: number) =>
     startLine && isDoubleClickEditEnabled ? `${t('doubleClickToLocate', locale)} (L${startLine})` : undefined;
 
@@ -1095,6 +1045,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={120}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1123,6 +1074,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               id={block.id}
               blockType="table"
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={160}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1177,6 +1129,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={200}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1241,6 +1194,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               id={block.id}
               blockType="math"
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={100}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1298,6 +1252,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={200}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1356,6 +1311,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               id={block.id}
               blockType="diagram"
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={180}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1406,6 +1362,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={200}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1457,6 +1414,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={200}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1506,6 +1464,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={320}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1557,6 +1516,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={360}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}
@@ -1599,6 +1559,7 @@ export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({
               key={block.id}
               id={block.id}
               eager={effectiveEagerMount}
+              allowUnmount={allowLazyBlockUnmount}
               minHeight={320}
               data-source-line={block.startLine}
               data-source-end-line={block.endLine}

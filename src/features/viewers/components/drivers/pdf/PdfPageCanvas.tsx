@@ -62,6 +62,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
   const [selectedText, setSelectedText] = useState('');
   const [selectionPopupPos, setSelectionPopupPos] = useState<{ x: number; y: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   // 视口观测器：双向动态感测，提前 800px 预渲染，离开 800px 自动卸载光栅缓冲释放显存
   useEffect(() => {
@@ -185,6 +186,8 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
 
   // 2. 划词选中文本与高亮操作浮条
   const handleMouseUp = useCallback(() => {
+    setCopied(false);
+    setCopyFailed(false);
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !wrapperRef.current) {
       setSelectionPopupPos(null);
@@ -215,16 +218,23 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
     }
   }, []);
 
-  const handleCopyText = (e: React.MouseEvent) => {
+  const handleCopyText = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!selectedText) return;
-    navigator.clipboard.writeText(selectedText);
-    setCopied(true);
-    setTimeout(() => {
+    try {
+      await navigator.clipboard.writeText(selectedText);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => {
+        setCopied(false);
+        setSelectionPopupPos(null);
+        window.getSelection()?.removeAllRanges();
+      }, 800);
+    } catch (error) {
+      console.error('[OmniView PDF] Failed to copy selected text:', error);
       setCopied(false);
-      setSelectionPopupPos(null);
-      window.getSelection()?.removeAllRanges();
-    }, 800);
+      setCopyFailed(true);
+    }
   };
 
   const handleApplyHighlight = (color: 'yellow' | 'green' | 'pink', e: React.MouseEvent) => {
@@ -336,7 +346,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
                 onClick={handleCopyText}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] transition hover:bg-[var(--ov-surface-hover)]"
                 style={{ color: 'var(--ov-text)' }}
-                title="复制选中文本"
+                title={copyFailed ? '复制失败，请检查剪贴板权限' : '复制选中文本'}
               >
                 {copied ? (
                   <>
@@ -346,7 +356,7 @@ export const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(({
                 ) : (
                   <>
                     <Copy className="w-3 h-3 opacity-70" />
-                    <span>复制</span>
+                    <span>{copyFailed ? '复制失败' : '复制'}</span>
                   </>
                 )}
               </button>

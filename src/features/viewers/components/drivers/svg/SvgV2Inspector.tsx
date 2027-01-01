@@ -51,6 +51,7 @@ import {
 } from './core';
 import { safeConfirm } from '../../../../../shared/lib/vscode';
 import { SvgV2AppearanceExtras } from './SvgV2AppearanceExtras';
+import { SvgCanvasSizeInput } from './SvgCanvasSizeInput';
 
 export interface SvgV2InspectorProps {
   readonly document: Document;
@@ -558,16 +559,12 @@ export const SvgV2Inspector: React.FC<SvgV2InspectorProps> = ({
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 pt-1 border-t border-[var(--ov-border)]/50">
             <label className="flex items-center justify-between gap-1">
               <span className="text-[var(--ov-fg-muted)]">宽</span>
-              <input
-                type="number"
-                min={16}
-                max={8192}
-                value={Math.round(canvasW)}
+              <SvgCanvasSizeInput
+                label="SVG 宽度"
+                value={canvasW}
                 title="设置 SVG 图形本身的总宽度 W (px)"
                 className="w-16 rounded border border-[var(--ov-border)] bg-[var(--ov-bg)] px-1.5 py-0.5 text-right text-[var(--ov-fg)]"
-                onChange={(e) => {
-                  const nextW = Math.max(16, Number(e.target.value));
-                  if (!Number.isFinite(nextW)) return;
+                onCommit={(nextW) => {
                   const nextH = lockCanvasAspect ? Math.max(16, Math.round(nextW / canvasAspect)) : canvasH;
                   execute('canvas.setSize', {
                     width: nextW,
@@ -594,16 +591,12 @@ export const SvgV2Inspector: React.FC<SvgV2InspectorProps> = ({
             </button>
             <label className="flex items-center justify-between gap-1">
               <span className="text-[var(--ov-fg-muted)]">高</span>
-              <input
-                type="number"
-                min={16}
-                max={8192}
-                value={Math.round(canvasH)}
+              <SvgCanvasSizeInput
+                label="SVG 高度"
+                value={canvasH}
                 title="设置 SVG 图形本身的总高度 H (px)"
                 className="w-16 rounded border border-[var(--ov-border)] bg-[var(--ov-bg)] px-1.5 py-0.5 text-right text-[var(--ov-fg)]"
-                onChange={(e) => {
-                  const nextH = Math.max(16, Number(e.target.value));
-                  if (!Number.isFinite(nextH)) return;
+                onCommit={(nextH) => {
                   const nextW = lockCanvasAspect ? Math.max(16, Math.round(nextH * canvasAspect)) : canvasW;
                   execute('canvas.setSize', {
                     width: nextW,

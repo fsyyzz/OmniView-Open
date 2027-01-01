@@ -262,6 +262,10 @@ function registerBlockMathSlot(fullMatch: string, rawFormula: string, mathSlots:
  * 提取公式为带有换行守恒的占位符，防止 marked 解析污染公式内容
  */
 export function processMarkdownMath(source: string): MarkdownMathProcessResult {
+  if (!source.includes('$') && !source.includes('\\')) {
+    return { markdown: source, mathSlots: [] };
+  }
+
   const mathSlots: MathSlot[] = [];
 
   // 1. 保护代码段与纯文本货币，避免代码或价格中的 $ 被当作公式提取

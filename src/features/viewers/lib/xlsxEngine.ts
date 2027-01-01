@@ -5,6 +5,8 @@
  */
 import JSZip from 'jszip';
 
+export const MAX_DENSE_WORKSHEET_CELLS = 1_000_000;
+
 export interface XlsxCell {
   ref: string; // e.g. "A1"
   col: number; // 0-based column index
@@ -289,6 +291,12 @@ export function parseWorksheetXml(
   // 4. 构建密集矩阵网格 (2D Array)
   const effectiveRowCount = Math.max(maxRow + 1, 0);
   const effectiveColCount = Math.max(maxCol + 1, 0);
+  const denseCellCount = effectiveRowCount * effectiveColCount;
+  if (denseCellCount > MAX_DENSE_WORKSHEET_CELLS) {
+    throw new Error(
+      `工作表尺寸过大（${effectiveRowCount} 行 × ${effectiveColCount} 列）；当前解析器最多支持 ${MAX_DENSE_WORKSHEET_CELLS.toLocaleString('en-US')} 个单元格。`
+    );
+  }
 
   const gridRows: string[][] = [];
   for (let r = 0; r < effectiveRowCount; r++) {

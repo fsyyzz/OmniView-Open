@@ -14,13 +14,30 @@ export interface CsvParseResult {
  * 自动探测 CSV / TSV 分隔符
  */
 export function detectDelimiter(text: string): CsvDelimiter {
-  const firstLine = text.split(/\r?\n/)[0] || '';
   const counts: Record<CsvDelimiter, number> = {
-    ',': (firstLine.match(/,/g) || []).length,
-    '\t': (firstLine.match(/\t/g) || []).length,
-    ';': (firstLine.match(/;/g) || []).length,
-    '|': (firstLine.match(/\|/g) || []).length,
+    ',': 0,
+    '\t': 0,
+    ';': 0,
+    '|': 0,
   };
+
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+
+    if (!inQuotes && (char === '\r' || char === '\n')) break;
+    if (!inQuotes && (char === ',' || char === '\t' || char === ';' || char === '|')) {
+      counts[char]++;
+    }
+  }
 
   let bestDelimiter: CsvDelimiter = ',';
   let maxCount = -1;
@@ -72,13 +89,13 @@ export function parseCsv(text: string, forceDelimiter?: CsvDelimiter): CsvParseR
       if (char === '"') {
         inQuotes = true;
       } else if (char === delimiter) {
-        currentRow.push(currentCell.trim());
+        currentRow.push(currentCell);
         currentCell = '';
       } else if (char === '\r') {
         // 忽略 Windows 换行符 \r，等待 \n
         continue;
       } else if (char === '\n') {
-        currentRow.push(currentCell.trim());
+        currentRow.push(currentCell);
         currentCell = '';
         if (currentRow.some(c => c !== '')) {
           rows.push(currentRow);
@@ -92,7 +109,7 @@ export function parseCsv(text: string, forceDelimiter?: CsvDelimiter): CsvParseR
 
   // 处理最后未换行的单元格
   if (currentCell || currentRow.length > 0) {
-    currentRow.push(currentCell.trim());
+    currentRow.push(currentCell);
     if (currentRow.some(c => c !== '')) {
       rows.push(currentRow);
     }
@@ -132,7 +149,8 @@ export function serializeCsv(headers: string[], rows: string[][], delimiter: Csv
       str.includes(delimiter) ||
       str.includes('"') ||
       str.includes('\n') ||
-      str.includes('\r');
+      str.includes('\r') ||
+      str.trim() !== str;
 
     if (needsQuotes) {
       return `"${str.replace(/"/g, '""')}"`;

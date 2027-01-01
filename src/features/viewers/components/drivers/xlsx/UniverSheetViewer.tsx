@@ -9,13 +9,13 @@ import type { ParsedXlsxWorkbook } from '../../../lib/xlsxEngine';
 import { indexToColLetter } from '../../../lib/xlsxEngine';
 import type { ThemeId } from '../../../../../shared/types';
 import type { Locale } from '../../../../../shared/lib/i18n';
-import type { ColumnProfile } from '../csv/csvProfiling';
 import {
   convertOmniWorkbookToUniver,
   applyWorkbookCellEdit,
   applyWorkbookColumnWidth,
   getColumnDistinctValues,
   filterAndSortWorksheetRows,
+  paginateRowIndices,
   calculateFrozenColumnLeftOffset,
   type ColumnFilterRule,
 } from './xlsxToUniverAdapter';
@@ -23,6 +23,8 @@ import { getUniverThemeConfig } from './univerThemeBridge';
 import {
   Copy,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Layers,
   ArrowUpDown,
   ArrowUp,
@@ -50,7 +52,6 @@ export interface UniverSheetViewerProps {
   sortCol?: number | null;
   sortAsc?: boolean;
   onSortColumn?: (colIdx: number) => void;
-  columnProfiles?: ColumnProfile[];
   onOpenColumnProfile?: (colIdx: number) => void;
   onWorkbookChange?: (updatedWorkbook: ParsedXlsxWorkbook) => void;
 }
@@ -70,7 +71,6 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
   sortCol = null,
   sortAsc = true,
   onSortColumn,
-  columnProfiles = [],
   onOpenColumnProfile,
   onWorkbookChange,
 }) => {
@@ -78,11 +78,14 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
   const internalWorkbookRef = useRef<ParsedXlsxWorkbook>(workbook);
 
   const [internalSheetIndex, setInternalSheetIndex] = useState<number>(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number }>({ row: 0, col: 0 });
   const [editingValue, setEditingValue] = useState<string>('');
   const [isEditing, setIsEditing] = useState<boolean>(false);
   const [editTarget, setEditTarget] = useState<'cell' | 'formulaBar'>('cell');
   const [copied, setCopied] = useState<boolean>(false);
+  const [copyFailed, setCopyFailed] = useState<boolean>(false);
   const [extraRows, setExtraRows] = useState<number>(0);
   const [extraCols, setExtraCols] = useState<number>(0);
   const [editCount, setEditCount] = useState<number>(0);
@@ -130,6 +133,7 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
   const setActiveSheetIndex = useCallback(
     (idx: number) => {
       setInternalSheetIndex(idx);
+      setPage(1);
       setColumnFilters({});
       setOpenFilterCol(null);
       onActiveSheetChange?.(idx);
@@ -423,12 +427,19 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
   }, [commitCellEdit, selectedCell]);
 
   // 复制选中单元格数据
-  const handleCopy = () => {
+  const handleCopy = async () => {
     const text = activeCellInfo.value;
-    if (navigator.clipboard) {
-      navigator.clipboard.writeText(text);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard API is unavailable');
+      await navigator.clipboard.writeText(text);
       setCopied(true);
+      setCopyFailed(false);
       setTimeout(() => setCopied(false), 1500);
+    } catch (error) {
+      console.error('[OmniView XLSX] Failed to copy cell:', error);
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
     }
   };
 
@@ -449,12 +460,12 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedCell({ row: Math.min(rowCount - 1, row + 1), col });
+      selectCellAndRevealRow(Math.min(rowCount - 1, row + 1), col);
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedCell({ row: Math.max(0, row - 1), col });
+      selectCellAndRevealRow(Math.max(0, row - 1), col);
       return;
     }
     if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
@@ -481,7 +492,7 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
     if (e.key === 'Enter') {
       e.preventDefault();
       commitCellEdit();
-      setSelectedCell({ row: Math.min(rowCount - 1, row + 1), col });
+      selectCellAndRevealRow(Math.min(rowCount - 1, row + 1), col);
       requestAnimationFrame(() => {
         gridWrapperRef.current?.focus();
       });
@@ -549,6 +560,28 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
     });
   }, [currentSheet, rowCount, columnFilters, sortCol, sortAsc]);
 
+  const maxRowsPerPage = Math.max(1, Math.floor(10_000 / Math.max(colCount, 1)));
+  const effectivePageSize = Math.min(pageSize, maxRowsPerPage);
+  const pageSizeOptions = [50, 100, 200].filter(size => size <= maxRowsPerPage);
+  if (!pageSizeOptions.includes(effectivePageSize)) pageSizeOptions.push(effectivePageSize);
+  const totalPages = Math.max(1, Math.ceil(displayRowIndices.length / effectivePageSize));
+  const pagedRowIndices = useMemo(
+    () => paginateRowIndices(displayRowIndices, page, effectivePageSize),
+    [displayRowIndices, page, effectivePageSize]
+  );
+  const selectCellAndRevealRow = useCallback(
+    (row: number, col: number) => {
+      setSelectedCell({ row, col });
+      const displayIndex = displayRowIndices.indexOf(row);
+      if (displayIndex >= 0) setPage(Math.floor(displayIndex / effectivePageSize) + 1);
+    },
+    [displayRowIndices, effectivePageSize]
+  );
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
+
   // 当前打开的列头过滤面板候选去重值
   const openFilterDistinctValues = useMemo(() => {
     if (openFilterCol === null) return [];
@@ -556,6 +589,50 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
   }, [currentSheet, openFilterCol]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const formulaTextByRow = useMemo(() => {
+    const formulas = new Map<number, string[]>();
+    for (const cell of Object.values(currentSheet.cells || {})) {
+      if (!cell.formula) continue;
+      const rowFormulas = formulas.get(cell.row) || [];
+      rowFormulas.push(cell.formula.toLowerCase());
+      formulas.set(cell.row, rowFormulas);
+    }
+    return formulas;
+  }, [currentSheet]);
+  const firstSearchMatchIndex = useMemo(() => {
+    if (!normalizedQuery) return -1;
+    return displayRowIndices.findIndex(
+      rowIdx => {
+        if (rowIdx <= 0) return false;
+        const rowValues = currentSheet.rows[rowIdx] || [];
+        return (
+          rowValues.some(value => String(value).toLowerCase().includes(normalizedQuery)) ||
+          (formulaTextByRow.get(rowIdx) || []).some(formula =>
+            formula.includes(normalizedQuery)
+          )
+        );
+      }
+    );
+  }, [currentSheet, displayRowIndices, formulaTextByRow, normalizedQuery]);
+
+  useEffect(() => {
+    if (firstSearchMatchIndex >= 0) {
+      setPage(Math.floor(firstSearchMatchIndex / effectivePageSize) + 1);
+    }
+  }, [firstSearchMatchIndex, effectivePageSize]);
+
+  const handlePageChange = (nextPage: number) => {
+    const safePage = Math.max(1, Math.min(totalPages, nextPage));
+    if (editingSessionRef.current) commitCellEdit();
+    setPage(safePage);
+    const firstRow = paginateRowIndices(displayRowIndices, safePage, effectivePageSize)[0];
+    if (firstRow !== undefined) setSelectedCell({ row: firstRow, col: selectedCell.col });
+  };
+
+  const handlePageSizeChange = (nextPageSize: number) => {
+    setPageSize(nextPageSize);
+    setPage(1);
+  };
 
   return (
     <div
@@ -811,7 +888,9 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
             title="复制选中单元格计算值"
           >
             {copied ? <Check size={13} className="text-[var(--ov-accent)]" /> : <Copy size={13} />}
-            <span className="hidden sm:inline">{copied ? '已复制' : '复制'}</span>
+            <span className="hidden sm:inline">
+              {copyFailed ? '复制失败' : copied ? '已复制' : '复制'}
+            </span>
           </button>
         </div>
       </div>
@@ -876,8 +955,6 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
                 );
                 const isFrozen = frozenLeft !== null;
                 const isLastFrozen = cIdx === frozenColCount - 1;
-                const profile = columnProfiles[cIdx];
-
                 return (
                   <th
                     key={cIdx}
@@ -993,7 +1070,7 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
                         )}
 
                         {/* 列特征画像按钮 */}
-                        {profile && onOpenColumnProfile && (
+                        {onOpenColumnProfile && (
                           <button
                             type="button"
                             onClick={e => {
@@ -1187,7 +1264,7 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
             </tr>
           </thead>
           <tbody>
-            {displayRowIndices.map(rIdx => {
+            {pagedRowIndices.map(rIdx => {
               const isRowActive = selectedCell.row === rIdx;
               const isHeaderRow = rIdx === 0;
               return (
@@ -1320,6 +1397,51 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
             })}
           </tbody>
         </table>
+      </div>
+
+      <div
+        className="flex items-center justify-between gap-2 px-3 py-1 border-t border-[var(--ov-border)] bg-[var(--ov-surface-header)] text-[11px] text-[var(--ov-text-secondary)] shrink-0"
+        aria-label="工作表分页"
+      >
+        <span>
+          {displayRowIndices.length === 0
+            ? '无数据行'
+            : `显示第 ${(page - 1) * effectivePageSize + 1}–${Math.min(page * effectivePageSize, displayRowIndices.length)} 行，共 ${displayRowIndices.length} 行`}
+        </span>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1">
+            每页
+            <select
+              value={effectivePageSize}
+              onChange={event => handlePageSizeChange(Number(event.target.value))}
+              className="rounded border border-[var(--ov-border)] bg-[var(--ov-bg)] px-1 py-0.5 text-[var(--ov-text)]"
+              aria-label="每页行数"
+            >
+              {pageSizeOptions.map(size => (
+                <option key={size} value={size}>{size}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={page <= 1}
+            onClick={() => handlePageChange(page - 1)}
+            className="rounded border border-[var(--ov-border)] p-1 disabled:opacity-40"
+            aria-label="上一页"
+          >
+            <ChevronLeft size={13} />
+          </button>
+          <span className="min-w-12 text-center tabular-nums">{page} / {totalPages}</span>
+          <button
+            type="button"
+            disabled={page >= totalPages}
+            onClick={() => handlePageChange(page + 1)}
+            className="rounded border border-[var(--ov-border)] p-1 disabled:opacity-40"
+            aria-label="下一页"
+          >
+            <ChevronRight size={13} />
+          </button>
+        </div>
       </div>
 
       {/* 底部多工作表切换栏与编辑状态提示 (Multi-Sheet Tabs & Edit Status) */}

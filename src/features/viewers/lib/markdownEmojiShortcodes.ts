@@ -247,6 +247,7 @@ export interface EmojiProcessResult {
  */
 export function processEmojiShortcodes(source: string): EmojiProcessResult {
   if (!source) return { markdown: source, replaceCount: 0 };
+  if (!/:([a-zA-Z0-9_+-]+):/.test(source)) return { markdown: source, replaceCount: 0 };
 
   const { text: protectedText, slots } = protectCodeSegments(source);
   let replaceCount = 0;

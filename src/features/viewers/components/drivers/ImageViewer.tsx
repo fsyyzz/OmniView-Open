@@ -102,6 +102,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   const [loupePos, setLoupePos] = useState<{ clientX: number; clientY: number }>({ clientX: 0, clientY: 0 });
   const [copiedColor, setCopiedColor] = useState<string | null>(null);
   const [copiedDataUri, setCopiedDataUri] = useState<boolean>(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   // 弹窗与全屏
   const [showInfo, setShowInfo] = useState<boolean>(false);
@@ -427,21 +428,37 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   };
 
   // 取色器点击复制色值
-  const handleCanvasClick = () => {
+  const handleCanvasClick = async () => {
     if (enableLoupe && loupePixel) {
-      navigator.clipboard.writeText(loupePixel.hex);
-      setCopiedColor(loupePixel.hex);
-      setTimeout(() => setCopiedColor(null), 1500);
+      try {
+        await navigator.clipboard.writeText(loupePixel.hex);
+        setCopiedColor(loupePixel.hex);
+        setCopyFailed(false);
+        setTimeout(() => setCopiedColor(null), 1500);
+      } catch (error) {
+        console.error('[OmniView Image] Failed to copy sampled color:', error);
+        setCopiedColor(null);
+        setCopyFailed(true);
+        setTimeout(() => setCopyFailed(false), 2500);
+      }
     }
   };
 
   // 复制 Data URI
-  const handleCopyDataUri = () => {
+  const handleCopyDataUri = async () => {
     if (!imageSrc) return;
-    navigator.clipboard.writeText(imageSrc);
-    setCopiedDataUri(true);
-    setTimeout(() => setCopiedDataUri(false), 1500);
-    setShowExportMenu(false);
+    try {
+      await navigator.clipboard.writeText(imageSrc);
+      setCopiedDataUri(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopiedDataUri(false), 1500);
+      setShowExportMenu(false);
+    } catch (error) {
+      console.error('[OmniView Image] Failed to copy data URI:', error);
+      setCopiedDataUri(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   };
 
   // 旋转控制
@@ -800,7 +817,9 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
                   style={{ color: 'var(--ov-text)' }}
                 >
                   <FileCode className="w-3.5 h-3.5" />
-                  <span>{copiedDataUri ? '已复制 Data URI！' : '复制为 Base64 URI'}</span>
+                  <span>
+                    {copyFailed ? '复制失败' : copiedDataUri ? '已复制 Data URI！' : '复制为 Base64 URI'}
+                  </span>
                 </button>
                 <a
                   href={imageSrc}
@@ -1003,7 +1022,11 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
             </div>
 
             <div className="text-[9px] text-amber-500 text-center font-sans mt-0.5">
-              {copiedColor ? `✓ 已复制 ${copiedColor}` : '🖱️ 单击画布直接复制 HEX 色值'}
+              {copyFailed
+                ? '复制失败，请检查剪贴板权限'
+                : copiedColor
+                  ? `✓ 已复制 ${copiedColor}`
+                  : '🖱️ 单击画布直接复制 HEX 色值'}
             </div>
           </div>
         )}

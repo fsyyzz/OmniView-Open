@@ -118,11 +118,16 @@ export const GraphvizBlock: React.FC<GraphvizBlockProps> = ({
     };
   }, [activeCode, engine, theme, isDarkTheme]);
 
-  const handleCopyError = () => {
+  const handleCopyError = async () => {
     if (error) {
-      navigator.clipboard.writeText(error);
-      setIsErrorCopied(true);
-      setTimeout(() => setIsErrorCopied(false), 2000);
+      try {
+        await navigator.clipboard.writeText(error);
+        setIsErrorCopied(true);
+        setTimeout(() => setIsErrorCopied(false), 2000);
+      } catch (copyError) {
+        console.error('[OmniView Graphviz] Failed to copy render error:', copyError);
+        setIsErrorCopied(false);
+      }
     }
   };
 

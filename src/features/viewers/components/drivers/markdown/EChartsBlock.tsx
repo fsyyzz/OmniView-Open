@@ -57,6 +57,7 @@ export const EChartsBlock: React.FC<EChartsBlockProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isCopied, setIsCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [isSourceVisible, setIsSourceVisible] = useState(false);
 
   // 1. 解析选项与推断类型
@@ -154,11 +155,18 @@ export const EChartsBlock: React.FC<EChartsBlockProps> = ({
   }, []);
 
   // 复制原始代码
-  const handleCopyCode = useCallback(() => {
-    navigator.clipboard.writeText(raw).then(() => {
+  const handleCopyCode = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(raw);
       setIsCopied(true);
+      setCopyFailed(false);
       setTimeout(() => setIsCopied(false), 2000);
-    });
+    } catch (error) {
+      console.error('[OmniView ECharts] Failed to copy source:', error);
+      setIsCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   }, [raw]);
 
   // 导出高清 SVG / PNG
@@ -269,7 +277,7 @@ export const EChartsBlock: React.FC<EChartsBlockProps> = ({
           <button
             type="button"
             onClick={handleCopyCode}
-            title="复制配置"
+            title={copyFailed ? '复制失败，请检查剪贴板权限' : isCopied ? '已复制配置' : '复制配置'}
             className="rounded p-1 transition cursor-pointer hover:bg-[var(--ov-surface-hover)]"
             style={{ color: 'var(--ov-text-secondary)' }}
           >

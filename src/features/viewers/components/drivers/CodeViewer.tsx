@@ -100,6 +100,7 @@ const PlainCodeViewer: React.FC<CodeViewerProps> = (props) => {
   } = props;
 
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   // If onContentChange is provided, allow direct editing
   const [isEditing, setIsEditing] = useState(() => Boolean(onContentChange));
   const [editValue, setEditValue] = useState(content);
@@ -578,10 +579,18 @@ const PlainCodeViewer: React.FC<CodeViewerProps> = (props) => {
     return () => window.removeEventListener(PANE_SYNC_EVENT, onPaneSync);
   }, []);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(activeContent);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(activeContent);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error('[OmniView Code] Failed to copy source:', error);
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   };
 
   // Immediate save：插件态额外发 save-content，由 Host 立即写盘；勿仅靠本地 UI 标记
@@ -1058,11 +1067,13 @@ const PlainCodeViewer: React.FC<CodeViewerProps> = (props) => {
                 borderColor: 'var(--ov-border)',
                 color: 'var(--ov-text)',
               }}
-              title={copied ? t('copied', locale) : t('copyCode2', locale)}
-              aria-label={copied ? t('copied', locale) : t('copyCode2', locale)}
+              title={copyFailed ? '复制失败，请检查剪贴板权限' : copied ? t('copied', locale) : t('copyCode2', locale)}
+              aria-label={copyFailed ? '复制失败，请检查剪贴板权限' : copied ? t('copied', locale) : t('copyCode2', locale)}
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-              {showSecondaryBtnText && <span>{copied ? t('copied', locale) : t('copyCode2', locale)}</span>}
+              {showSecondaryBtnText && (
+                <span>{copyFailed ? '复制失败' : copied ? t('copied', locale) : t('copyCode2', locale)}</span>
+              )}
             </button>
           )}
 
@@ -1169,7 +1180,7 @@ const PlainCodeViewer: React.FC<CodeViewerProps> = (props) => {
                     style={{ color: 'var(--ov-text)' }}
                   >
                     {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copied ? t('copied', locale) : t('copyCode2', locale)}</span>
+                    <span>{copyFailed ? '复制失败' : copied ? t('copied', locale) : t('copyCode2', locale)}</span>
                   </button>
                   {onContentChange && isEditing && (
                     <>

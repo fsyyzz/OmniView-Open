@@ -23,6 +23,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src", "scripts"],
+  "include": ["src", "scripts", "benchmarks"],
   "exclude": ["node_modules", "dist"]
 }

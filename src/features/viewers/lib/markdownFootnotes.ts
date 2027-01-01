@@ -196,6 +196,9 @@ export function processMarkdownFootnotes(
   if (!source) {
     return { markdown: source, footnoteCount: 0 };
   }
+  if (!source.includes('[^')) {
+    return { markdown: source, footnoteCount: 0 };
+  }
 
   const sectionTitle = options.sectionTitle || 'Footnotes';
   const renderBody = options.renderBody || defaultRenderBody;

@@ -402,6 +402,7 @@ export function processMarkdownWikiLinks(
   options: WikiProcessOptions = {},
 ): WikiProcessResult {
   if (!source) return { markdown: source, linkCount: 0, embedCount: 0 };
+  if (!source.includes('[[')) return { markdown: source, linkCount: 0, embedCount: 0 };
 
   const files = options.files || [];
   const unresolvedLabel = options.unresolvedLabel || 'Unresolved';

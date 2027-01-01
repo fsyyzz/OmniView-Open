@@ -74,6 +74,9 @@ function parseDefBody(line: string): string {
  */
 export function processMarkdownDefinitionLists(source: string): DefinitionListProcessResult {
   if (!source) return { markdown: source, listCount: 0 };
+  if (!/(?:^|\n)[~:](?:[ \t]+|(?=\n|$))/.test(source)) {
+    return { markdown: source, listCount: 0 };
+  }
 
   const { text: protectedText, slots } = protectCodeSegments(source);
   const lines = protectedText.split('\n');

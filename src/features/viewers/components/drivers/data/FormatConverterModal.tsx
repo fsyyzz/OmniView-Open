@@ -38,6 +38,7 @@ export const FormatConverterModal: React.FC<FormatConverterModalProps> = ({
   });
   const [isPretty, setIsPretty] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   // 内存中实时序列化转换结果
   const convertedText = useMemo(() => {
@@ -46,10 +47,18 @@ export const FormatConverterModal: React.FC<FormatConverterModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(convertedText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(convertedText);
+      setCopied(true);
+      setCopyFailed(false);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error('[OmniView Data Converter] Failed to copy converted data:', error);
+      setCopied(false);
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2500);
+    }
   };
 
   const handleDownload = () => {
@@ -202,7 +211,7 @@ export const FormatConverterModal: React.FC<FormatConverterModalProps> = ({
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer hover:border-[var(--ov-accent)]"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? '已复制到剪贴板' : '一键复制'}</span>
+              <span>{copyFailed ? '复制失败' : copied ? '已复制到剪贴板' : '一键复制'}</span>
             </button>
             <button
               onClick={handleDownload}
