@@ -575,6 +575,104 @@ export function paginateRowIndices(
   return rowIndices.slice(start, start + safePageSize);
 }
 
+export async function findWorksheetSearchMatchIndex(options: {
+  rowIndices: readonly number[];
+  rows: readonly (readonly string[])[];
+  cells: Readonly<Record<string, XlsxCell>>;
+  query: string;
+  signal?: AbortSignal;
+  chunkSize?: number;
+}): Promise<number> {
+  const { rowIndices, rows, cells, signal } = options;
+  const query = options.query.trim().toLowerCase();
+  if (!query) return -1;
+
+  const chunkSize = Math.max(1, Math.floor(options.chunkSize ?? 1000));
+  const formulasByRow = new Map<number, string[]>();
+  let scannedCells = 0;
+
+  for (const ref in cells) {
+    if (!Object.prototype.hasOwnProperty.call(cells, ref)) continue;
+    const formula = cells[ref].formula;
+    if (formula) {
+      const row = cells[ref].row;
+      const formulas = formulasByRow.get(row) ?? [];
+      formulas.push(formula.toLowerCase());
+      formulasByRow.set(row, formulas);
+    }
+
+    scannedCells += 1;
+    if (scannedCells % chunkSize === 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (signal?.aborted) return -1;
+    }
+  }
+
+  let scannedRows = 0;
+  let scannedValues = 0;
+  for (let displayIndex = 0; displayIndex < rowIndices.length; displayIndex += 1) {
+    if (signal?.aborted) return -1;
+    const rowIndex = rowIndices[displayIndex];
+    if (rowIndex > 0) {
+      const rowValues = rows[rowIndex] ?? [];
+      for (const value of rowValues) {
+        if (String(value).toLowerCase().includes(query)) return displayIndex;
+        scannedValues += 1;
+        if (scannedValues >= chunkSize) {
+          scannedValues = 0;
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (signal?.aborted) return -1;
+        }
+      }
+
+      for (const formula of formulasByRow.get(rowIndex) ?? []) {
+        if (formula.includes(query)) return displayIndex;
+        scannedValues += 1;
+        if (scannedValues >= chunkSize) {
+          scannedValues = 0;
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (signal?.aborted) return -1;
+        }
+      }
+    }
+
+    scannedRows += 1;
+    if (scannedRows >= chunkSize) {
+      scannedRows = 0;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  return -1;
+}
+
+export function getRelativePagedRowTarget(
+  rowIndices: readonly number[],
+  pageRows: readonly number[],
+  page: number,
+  pageSize: number,
+  currentRowIndex: number,
+  offset: number,
+): { rowIndex: number; page: number } | null {
+  if (rowIndices.length === 0 || pageRows.length === 0 || offset === 0) return null;
+
+  const safePageSize = Math.max(1, Math.floor(pageSize));
+  const safePage = Math.max(1, Math.floor(page));
+  const pageStart = (safePage - 1) * safePageSize;
+  const localIndex = pageRows.indexOf(currentRowIndex);
+  const currentDisplayIndex = localIndex >= 0
+    ? pageStart + localIndex
+    : offset > 0
+      ? pageStart - 1
+      : pageStart + pageRows.length;
+  const targetIndex = Math.max(0, Math.min(rowIndices.length - 1, currentDisplayIndex + offset));
+
+  return {
+    rowIndex: rowIndices[targetIndex],
+    page: Math.floor(targetIndex / safePageSize) + 1,
+  };
+}
+
 /**
  * 计算冻结列在 sticky 定位下的左侧偏移量 (px)
  * 行号列固定宽度为 rowHeaderWidth (默认 48px)，支持统一数值宽度或按列函数/字典

@@ -59,13 +59,17 @@ export class RuntimeImpl implements Runtime {
   } | null = null;
   private _journal: JournalImpl;
   private _listeners = new Set<RuntimeListener>();
+  private _loadRequestId = 0;
   /** P0：进行中的指针手势（Tool 纯函数经 ToolContext 只读访问）。 */
   private _gesture: PointerGesture | null = null;
   private _zoom: number = 1;
   private _snapToGrid: boolean = false;
   private _gridSize: number = 16;
 
-  constructor(initial?: LoadResult) {
+  constructor(
+    initial?: LoadResult,
+    private readonly svgImporter: (svg: string) => Promise<LoadResult> = ioImportSvg,
+  ) {
     this._doc = initial?.document ?? createEmptyDocument();
     this._selection = emptySelection();
     this._history = { undo: [], redo: [], limit: HISTORY_LIMIT };
@@ -347,7 +351,10 @@ export class RuntimeImpl implements Runtime {
   }
 
   async loadFromSvg(svg: string): Promise<LoadResult> {
-    const r = await ioImportSvg(svg);
+    const requestId = ++this._loadRequestId;
+    const r = await this.svgImporter(svg);
+    if (requestId !== this._loadRequestId) return r;
+
     this._doc = r.document;
     this._selection = emptySelection();
     this._history = { undo: [], redo: [], limit: HISTORY_LIMIT };
@@ -362,6 +369,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   dispose(): void {
+    this._loadRequestId += 1;
     this._listeners.clear();
   }
 

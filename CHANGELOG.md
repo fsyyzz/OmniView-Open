@@ -8,6 +8,13 @@
 
 ---
 
+## [1.5.3] - 2027-01-02
+
+> [!TIP] v1.5.3 SVG 与 XLSX 稳定性修复
+> 1. **SVG 并发加载保护**：仅允许最新一次导入结果更新 Runtime 文档，避免较早完成的加载覆盖新文档；释放 Runtime 时使未完成的加载失效。
+> 2. **XLSX 搜索与键盘导航优化**：搜索改为可取消的分块扫描并增加输入防抖；上下方向键按筛选、排序后的显示顺序导航，避免为定位行而扫描整张工作表。
+> 3. **回归测试**：补充并发导入、长搜索取消、公式匹配和分页边界导航用例。
+
 ## [1.5.2] - 2027-01-01
 
 > [!TIP] v1.5.2 多格式 Viewer 稳定性优化
@@ -117,20 +124,6 @@
 >    - 可编辑 Markdown 表格底栏新增「+ 加一行」「+ 加一列」快捷按钮并自动聚焦新建单元格/表头以便直接录入，所有变更通过 `onUpdateTableMarkdown` 实时写回 Markdown 源码；只读数据表格（如 `StructuredDataViewer`）保持只读隔离。
 > 2. **双语本地化与全链路自动化回归测试 (`i18n.ts`, `tests/test-table-utils.mjs`, `tests/test-table-editing-ui.mjs`)**：
 >    - 完整补充中英文 (`zh-CN` / `en-US`) 表格行列编辑词条；新增单元测试与基于 `happy-dom` + React 19 的 Headless DOM 交互回归测试套件。
-
----
-
-## [1.4.55] - 2026-11-29
-
-> [!TIP] v1.4.55 核心升级亮点
-> **Markdown 导出 Word (`.doc`) 排版保真度全面升级：嵌入图片 A4 页宽等比缩放与代码块行号逐行对齐**：
-> 1. **Word (`.doc`) 嵌入图片按文档可用宽度智能等比缩放 (`exportEngine.ts`)**：
->    - 新增 `readDataUrlImageDimensions`（支持 PNG / JPEG / GIF / BMP / WebP 二进制文件头同步读取尺寸）与 `calculateWordImageDimensions`，依据 A4 正文可用宽度（`580px` / `435pt`）及引用块、列表、表格单元格等嵌套容器边界精确计算缩放尺寸，并同时写入 HTML `width`/`height` 属性与 `pt` 内联样式，彻底解决 Word / WPS 忽略 `max-width: 100%` 导致大图按原始像素撑爆页面宽度的问题（小图保持原尺寸不放大）。
-> 2. **Word (`.doc`) 代码块行号与代码逐行对齐 (`wordCodeTableHelper.ts`, `exportEngine.ts`, `wordClipboardHelper.ts`)**：
->    - 将通用 Word 双列代码表格生成器与 DOM 转换器抽离至零重依赖模块 `wordCodeTableHelper.ts`，并在 `buildWordDocumentHtml` 中调用 `convertCodeBlocksToWordTables` 将带行号槽的 Markdown 代码块转换为 Word 原生双列逐行表格（行号与代码严格绑定于同一 `<tr>`），彻底根除 Word / WPS 不支持 CSS `flex` 导致行号与代码上下分离的现象；
->    - 新增 `preserveWordCodeSpaces` 将前导缩进与连续空格转为 `&nbsp;` 并内联 Prism 语法着色，防止 Word 折叠代码缩进；同时在通用数据表格样式循环中隔离 `[data-word-code-table]`，避免破坏代码块排版。
-> 3. **自动化测试与工程门禁验证 (`tests/test-doc-image-export.mjs`)**：
->    - 补全二进制头解析、等比缩放边界、嵌套容器收缩、Canvas/SVG/IMG 导出以及代码块行号逐行对齐端到端测试。
 
 ---
 

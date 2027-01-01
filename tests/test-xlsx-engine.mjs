@@ -197,6 +197,8 @@ import {
   getColumnDistinctValues,
   filterAndSortWorksheetRows,
   paginateRowIndices,
+  findWorksheetSearchMatchIndex,
+  getRelativePagedRowTarget,
   calculateFrozenColumnLeftOffset,
 } from '../src/features/viewers/components/drivers/xlsx/xlsxToUniverAdapter.ts';
 import { isStaleModuleOrDispatcherError } from '../src/features/viewers/components/common/RenderErrorBoundary.tsx';
@@ -331,6 +333,49 @@ async function testColumnHeaderFilteringAndFreezing() {
   console.log('  ✓ Univer 列头过滤与列冻结逻辑测试通过');
 }
 
+async function testChunkedSearchAndPagedNavigation() {
+  const rows = Array.from({ length: 5_000 }, () => ['no match']);
+  const rowIndices = Array.from({ length: rows.length }, (_, index) => index);
+  const controller = new AbortController();
+  let abortRan = false;
+  const abortTimer = setTimeout(() => {
+    abortRan = true;
+    controller.abort();
+  }, 0);
+
+  const cancelledResult = await findWorksheetSearchMatchIndex({
+    rowIndices,
+    rows,
+    cells: {},
+    query: 'missing',
+    signal: controller.signal,
+    chunkSize: 100,
+  });
+  clearTimeout(abortTimer);
+  assert.equal(abortRan, true, '长搜索应让出主线程，并响应新查询的取消');
+  assert.equal(cancelledResult, -1, '取消后的搜索不得返回过期结果');
+
+  const matchIndex = await findWorksheetSearchMatchIndex({
+    rowIndices: [0, 5, 8],
+    rows: [['Header'], ['unrelated'], ['cached value']],
+    cells: { A9: { row: 8, col: 0, value: 'cached value', formula: '=SUM(A1:A2)' } },
+    query: 'sum(',
+  });
+  assert.equal(matchIndex, 2, '公式搜索应返回匹配行在显示列表中的位置');
+
+  const displayRows = [0, 5, 8, 2, 10];
+  assert.deepEqual(
+    getRelativePagedRowTarget(displayRows, [8, 2], 2, 2, 8, 1),
+    { rowIndex: 2, page: 2 },
+    '方向键应按当前排序/筛选后的显示顺序移动'
+  );
+  assert.deepEqual(
+    getRelativePagedRowTarget(displayRows, [8, 2], 2, 2, 2, 1),
+    { rowIndex: 10, page: 3 },
+    '方向键应在分页边界移动到下一页'
+  );
+}
+
 async function testColumnResizingAndPersistence() {
   console.log('  [test] Excel 列宽调整、XML 列宽解析与工作簿持久化测试...');
   const sampleWorkbook = {
@@ -439,9 +484,10 @@ async function runAll() {
   await testStaleModuleOrDispatcherDetection();
   await testUniverCellEditingAndFormulaRecalculation();
   await testColumnHeaderFilteringAndFreezing();
+  await testChunkedSearchAndPagedNavigation();
   await testColumnResizingAndPersistence();
   await testUniverExclusiveModeAndEditableUIContract();
-  console.log('=== XLSX 渲染引擎 13 项测试全部 PASSED ===\n');
+  console.log('=== XLSX 渲染引擎 14 项测试全部 PASSED ===\n');
 }
 
 runAll().catch(err => {

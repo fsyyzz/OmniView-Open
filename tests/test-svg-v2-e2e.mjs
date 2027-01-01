@@ -23,6 +23,7 @@ import {
   emptySelection,
   exportSvg,
 } from '../src/features/viewers/components/drivers/svg/core/index.ts';
+import { RuntimeImpl } from '../src/features/viewers/components/drivers/svg/core/runtime/runtime.ts';
 
 console.log('🧪 开始 SVG v2 E2E 集成测试...');
 
@@ -134,6 +135,23 @@ it('连续 10 次 loadFromSvg 不破坏 runtime', async () => {
     await runtime.loadFromSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${10 + i}" height="${10 + i}"></svg>`);
   }
   assert.strictEqual(runtime.currentDocument.canvas.width, 19);
+});
+
+it('并发 SVG 加载只提交最后一次请求的文档', async () => {
+  const pendingLoads = new Map();
+  const importer = (svg) => new Promise((resolve) => pendingLoads.set(svg, resolve));
+  const runtime = new RuntimeImpl(undefined, importer);
+  const olderDocument = createDocument({ width: 100, height: 100 });
+  const latestDocument = createDocument({ width: 200, height: 200 });
+
+  const olderLoad = runtime.loadFromSvg('older');
+  const latestLoad = runtime.loadFromSvg('latest');
+  pendingLoads.get('latest')({ document: latestDocument, warnings: [] });
+  await latestLoad;
+  pendingLoads.get('older')({ document: olderDocument, warnings: [] });
+  await olderLoad;
+
+  assert.strictEqual(runtime.currentDocument, latestDocument);
 });
 
 // ============================================================================

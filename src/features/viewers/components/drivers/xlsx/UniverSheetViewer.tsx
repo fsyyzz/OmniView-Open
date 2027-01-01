@@ -16,6 +16,8 @@ import {
   getColumnDistinctValues,
   filterAndSortWorksheetRows,
   paginateRowIndices,
+  findWorksheetSearchMatchIndex,
+  getRelativePagedRowTarget,
   calculateFrozenColumnLeftOffset,
   type ColumnFilterRule,
 } from './xlsxToUniverAdapter';
@@ -460,12 +462,12 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
     }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      selectCellAndRevealRow(Math.min(rowCount - 1, row + 1), col);
+      moveSelectedRow(1, col);
       return;
     }
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      selectCellAndRevealRow(Math.max(0, row - 1), col);
+      moveSelectedRow(-1, col);
       return;
     }
     if (e.key === 'ArrowRight' || (e.key === 'Tab' && !e.shiftKey)) {
@@ -492,7 +494,7 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
     if (e.key === 'Enter') {
       e.preventDefault();
       commitCellEdit();
-      selectCellAndRevealRow(Math.min(rowCount - 1, row + 1), col);
+      moveSelectedRow(1, col);
       requestAnimationFrame(() => {
         gridWrapperRef.current?.focus();
       });
@@ -569,14 +571,19 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
     () => paginateRowIndices(displayRowIndices, page, effectivePageSize),
     [displayRowIndices, page, effectivePageSize]
   );
-  const selectCellAndRevealRow = useCallback(
-    (row: number, col: number) => {
-      setSelectedCell({ row, col });
-      const displayIndex = displayRowIndices.indexOf(row);
-      if (displayIndex >= 0) setPage(Math.floor(displayIndex / effectivePageSize) + 1);
-    },
-    [displayRowIndices, effectivePageSize]
-  );
+  const moveSelectedRow = (offset: number, col: number) => {
+    const target = getRelativePagedRowTarget(
+      displayRowIndices,
+      pagedRowIndices,
+      page,
+      effectivePageSize,
+      selectedCell.row,
+      offset,
+    );
+    if (!target) return;
+    setSelectedCell({ row: target.rowIndex, col });
+    setPage(target.page);
+  };
 
   useEffect(() => {
     if (page > totalPages) setPage(totalPages);
@@ -589,31 +596,30 @@ export const UniverSheetViewer: React.FC<UniverSheetViewerProps> = ({
   }, [currentSheet, openFilterCol]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const formulaTextByRow = useMemo(() => {
-    const formulas = new Map<number, string[]>();
-    for (const cell of Object.values(currentSheet.cells || {})) {
-      if (!cell.formula) continue;
-      const rowFormulas = formulas.get(cell.row) || [];
-      rowFormulas.push(cell.formula.toLowerCase());
-      formulas.set(cell.row, rowFormulas);
-    }
-    return formulas;
-  }, [currentSheet]);
-  const firstSearchMatchIndex = useMemo(() => {
-    if (!normalizedQuery) return -1;
-    return displayRowIndices.findIndex(
-      rowIdx => {
-        if (rowIdx <= 0) return false;
-        const rowValues = currentSheet.rows[rowIdx] || [];
-        return (
-          rowValues.some(value => String(value).toLowerCase().includes(normalizedQuery)) ||
-          (formulaTextByRow.get(rowIdx) || []).some(formula =>
-            formula.includes(normalizedQuery)
-          )
-        );
-      }
-    );
-  }, [currentSheet, displayRowIndices, formulaTextByRow, normalizedQuery]);
+  const [firstSearchMatchIndex, setFirstSearchMatchIndex] = useState(-1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setFirstSearchMatchIndex(-1);
+    if (!normalizedQuery) return () => controller.abort();
+
+    const timer = setTimeout(() => {
+      void findWorksheetSearchMatchIndex({
+        rowIndices: displayRowIndices,
+        rows: currentSheet.rows,
+        cells: currentSheet.cells ?? {},
+        query: normalizedQuery,
+        signal: controller.signal,
+      }).then((index) => {
+        if (!controller.signal.aborted) setFirstSearchMatchIndex(index);
+      });
+    }, 120);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [currentSheet, displayRowIndices, normalizedQuery]);
 
   useEffect(() => {
     if (firstSearchMatchIndex >= 0) {
