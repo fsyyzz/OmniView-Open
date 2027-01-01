@@ -180,7 +180,7 @@ flowchart TD
 ### 5.3 现代排版与电子出版引擎
 - **Typst Studio**: 基于纯端侧 AST 增量编译器架构与 A4 2.0 工业级排版引擎，支持实时增量编译、KaTeX 公式混排、多版心切换与高精度 A4 矢量打印；
 - **EPUB 现代流式阅读器**: 支持 EPUB 2/3 导航与包内样式资源、全书搜索和可持久化书签/划线/笔记；提供双叶并排、单页流式与连续滚动三种阅读形态及进度续读；
-- **PDF.js v4+ 版式阅读器**: 支持多页连续流式、划词标注侧栏 (`PdfAnnotationsView`)、Markdown 批注导出、全文检索高亮与视口阅读进度感知。
+- **PDF.js v6 版式阅读器**: 支持多页连续流式、划词标注侧栏 (`PdfAnnotationsView`)、Markdown 批注导出、全文检索高亮与视口阅读进度感知。
 
 ### 5.4 Office 离线无服务工作台
 - **Word (.docx)**: 基于 OOXML 标准与 `docx-preview` 纯前端离线流水线，支持 A4 拟真排版、缩放与夜间对比度反转；
@@ -235,18 +235,18 @@ flowchart LR
     G2 --> G3["check:doc-code-consistency<br/>(文档事实一致性)"]
     G3 --> G4["check:react-governance<br/>(Hook 依赖治理)"]
     G4 --> G5["lint<br/>(tsc --noEmit)"]
-    G5 --> G6["test<br/>(101 组全链路单测)"]
+    G5 --> G6["test<br/>(105 个自动化测试文件)"]
     G6 --> G7["build:plugin<br/>(Webview + Extension 构建)"]
     G7 --> Pass["✅ 合格准入"]
 ```
 
-### 8.1 101 组自动化测试套件全覆盖矩阵
-- **图表与矢量渲染 (20 组)**: Mermaid 配置/状态/步骤播放、PlantUML URL/代理/高分辨率/主题样式注入、Graphviz WASM/7 大布局引擎/SVG 固化、SVG v2 核心模型/命令管线/形状绘制工具/高级交互/视口滚轮平滑缩放、思维导图、Domain Storytelling 业务建模/Polyglot 导出、Excalidraw 白板、图表诊断降级、图表缓存、图表安全清洗、KaTeX 数学公式；
-- **文档与版式引擎 (22 组)**: Markdown 选区替换、Markdown 大纲提取、Markdown 脚注、Markdown WikiLinks、Markdown Callout、Markdown Pandoc 扩展、Markdown 原地块级 CRUD 与撤销浮条、Markdown 打印导出、Word 富文本剪贴板清洗、A4 打印分页、A4 工业排版引擎、Typst 排版编译器、AI 无标记差异比对引擎、源码编辑光标镜像 DOM 坐标计算与悬浮快速插入；
-- **现代格式与电子书 (16 组)**: EPUB 流式解析引擎与阅读进度持久化、PDF 阅读与标注引擎、Word DOCX 离线引擎、PowerPoint PPTX 矢量放映引擎、Excel XLSX 解析与列宽拖拽持久化、现代图像引擎、Jupyter Notebook 离线分析器；
-- **云原生与结构化配置 (16 组)**: Dockerfile DAG 流水线解析与安全基线体检、Docker Compose 微服务拓扑与网络拓扑推导、Kubernetes 4 层引力拓扑与断链健康诊断、HTML5 网页沙箱隔离与设备仿真、统一结构化 AST 序列化、JSON/YAML/TOML/XML 跨格式无损互转；
-- **数据分析与工作台 (14 组)**: RFC 4180 CSV 解析、CSV 数据画像分析、结构化数据多态视图、Google OKF 知识卡片、DOM 搜索高亮器、双向滚动同步、视口懒加载、历史撤销重做；
-- **工程与基础设施 (13 组)**: 驱动路由分发、原生主题自适应与 14 大渲染主题预设、配置持久化与迁移、i18n 国际化字典、打印桥接、版本自动自增、VSIX 产物内容核对、Webview 回写保存。
+### 8.1 自动化测试覆盖范围（105 个测试文件）
+- **图表与矢量渲染**: Mermaid 配置/状态/步骤播放、PlantUML URL/代理/高分辨率/主题样式注入、Graphviz WASM/7 大布局引擎/SVG 固化、SVG v2 核心模型/命令管线/形状绘制工具/高级交互/视口滚轮平滑缩放、思维导图、Domain Storytelling 业务建模/Polyglot 导出、Excalidraw 白板、图表诊断降级、图表缓存、图表安全清洗、KaTeX 数学公式；
+- **文档与版式引擎**: Markdown 选区替换、Markdown 大纲提取、Markdown 脚注、Markdown WikiLinks、Markdown Callout、Markdown Pandoc 扩展、Markdown 原地块级 CRUD 与撤销浮条、Markdown 打印导出、Word 富文本剪贴板清洗、A4 打印分页、A4 工业排版引擎、Typst 排版编译器、AI 无标记差异比对引擎、源码编辑光标镜像 DOM 坐标计算与悬浮快速插入；
+- **现代格式与电子书**: EPUB 流式解析引擎与阅读进度持久化、PDF 阅读与标注引擎、Word DOCX 离线引擎、PowerPoint PPTX 矢量放映引擎、Excel XLSX 解析与列宽拖拽持久化、现代图像引擎、Jupyter Notebook 离线分析器；
+- **云原生与结构化配置**: Dockerfile DAG 流水线解析与安全基线体检、Docker Compose 微服务拓扑与网络拓扑推导、Kubernetes 4 层引力拓扑与断链健康诊断、HTML5 网页沙箱隔离与设备仿真、统一结构化 AST 序列化、JSON/YAML/TOML/XML 跨格式无损互转；
+- **数据分析与工作台**: RFC 4180 CSV 解析、CSV 数据画像分析、结构化数据多态视图、Google OKF 知识卡片、DOM 搜索高亮器、双向滚动同步、视口懒加载、历史撤销重做；
+- **工程与基础设施**: 驱动路由分发、原生主题自适应与 14 大渲染主题预设、配置持久化与迁移、i18n 国际化字典、打印桥接、版本自动自增、VSIX 产物内容核对、Webview 回写保存。
 
 ---
 

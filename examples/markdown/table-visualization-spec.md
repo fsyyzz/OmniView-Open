@@ -26,11 +26,11 @@
 | 驱动分类 | 格式拓展名 | 渲染引擎架构 | 首屏渲染耗时 | 交互功能特性 | 稳定性评级 |
 | :--- | :--- | :--- | :---: | :--- | :---: |
 | **Markdown** | .md, .markdown | Marked AST + DOMPurify | 18ms | 代码着色、表格分析、思维导图跳转 | [PASS] |
-| **Mermaid** | ```mermaid | Mermaid.js v10 矢量管线 | 65ms | 缩放平移、全屏放大、源码双向编辑 | [PASS] |
+| **Mermaid** | ```mermaid | Mermaid.js v13 矢量管线 | 65ms | 缩放平移、全屏放大、源码双向编辑 | [PASS] |
 | **PlantUML** | .puml, .plantuml | PlantUML Server SVG 编译 | 180ms | 架构时序图、组件图、本地服务直连 | [PASS] |
 | **SVG 矢量图** | .svg | Native Chromium Vector | 8ms | 标尺网格、DOM 检查器、无损缩放 | [PASS] |
 | **数据网格** | .csv, .tsv | Virtual Grid Engine | 25ms | 百万级行虚拟滚动、全局模糊查找 | [PASS] |
-| **思维导图** | .markmap, .mm | Markmap D3 弹性布局 | 35ms | 节点展开收起、大纲编辑、SVG 导出 | [PASS] |
+| **思维导图** | .markmap, .mm | @markmap/parse + @markmap/view 1.x | 35ms | 节点展开收起、大纲编辑、SVG 导出 | [PASS] |
 
 ---
 

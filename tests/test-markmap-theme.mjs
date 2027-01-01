@@ -9,6 +9,8 @@
  */
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { toPlainText } from '@markmap/core';
+import { parse } from '@markmap/parse';
 import { isThemeDark } from '../src/shared/types.ts';
 
 console.log('🧪 开始 Markmap 全主题自适应与设计令牌绑定单元测试...\n');
@@ -53,5 +55,13 @@ for (const t of ['sepia', 'solarized', 'notion', 'github-dark', 'catppuccin', 't
   assert.ok(storageSrc.includes(`'${t}'`), `settingsStorage.ts 应包含 ${t} 主题标识支持`);
 }
 console.log('✅ settingsStorage 全量主题识别校验通过');
+
+// 5. 测试 Markmap 1.x 结构化解析与内联文本提取
+console.log('--- 测试 5: Markmap 1.x 解析与搜索文本提取 ---');
+const markmapRoot = parse('# Root\n\n## Branch with **inline** text\n### Leaf').root;
+assert.strictEqual(toPlainText(markmapRoot.content), 'Root');
+assert.strictEqual(toPlainText(markmapRoot.children[0].content), 'Branch with inline text');
+assert.strictEqual(markmapRoot.children[0].children.length, 1);
+console.log('✅ Markmap 1.x 结构化解析与内联文本提取通过');
 
 console.log('\n🎉 Markmap 全主题自适应测试套件全部通过！\n');

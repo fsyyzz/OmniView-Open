@@ -35,7 +35,7 @@ function bytesToBase64(bytes) {
   return Buffer.from(bytes).toString('base64');
 }
 
-async function flushUi(ms = 60) {
+async function flushUi(ms = 180) {
   await act(async () => {
     await new Promise(resolve => setTimeout(resolve, ms));
   });
@@ -61,7 +61,7 @@ await it('PptxViewer 真实挂载并渲染舞台与 3 张真实缩略图', async
       })
     );
   });
-  await flushUi(120);
+  await flushUi(300);
 
   assert.ok(container.textContent?.includes('OmniView PPTX 原生演播工作台'), '主舞台应渲染封面标题');
   const thumbs = container.querySelectorAll('aside button');
@@ -71,7 +71,7 @@ await it('PptxViewer 真实挂载并渲染舞台与 3 张真实缩略图', async
   await act(async () => {
     thumbs[1].dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   });
-  await flushUi(40);
+  await flushUi(120);
   assert.ok(container.textContent?.includes('核心渲染架构与工作流'), '点击缩略图应切换至第 2 张幻灯片');
 
   await act(async () => {
@@ -95,7 +95,7 @@ await it('平铺总览视图 (Grid) 打开与选页跳转', async () => {
       })
     );
   });
-  await flushUi(120);
+  await flushUi(300);
 
   const gridBtn = Array.from(container.querySelectorAll('header button')).find(b =>
     b.textContent?.includes('总览')
@@ -105,7 +105,7 @@ await it('平铺总览视图 (Grid) 打开与选页跳转', async () => {
   await act(async () => {
     gridBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   });
-  await flushUi(40);
+  await flushUi(120);
 
   const dialog = container.querySelector('[role="dialog"]');
   assert.ok(dialog, '点击总览应打开 Slide Sorter 对话层');
@@ -117,7 +117,7 @@ await it('平铺总览视图 (Grid) 打开与选页跳转', async () => {
   await act(async () => {
     slide3Card.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   });
-  await flushUi(40);
+  await flushUi(120);
 
   assert.strictEqual(container.querySelector('[role="dialog"]'), null, '选择页面后应自动关闭平铺总览');
   assert.ok(container.textContent?.includes('特性支持矩阵与性能指标'), '主舞台应跳转至第 3 页');

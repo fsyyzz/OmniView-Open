@@ -904,7 +904,7 @@ export function renderNode(node: Node, doc: SvgDocument, selection: Selection): 
       <g
         key={`g-${node.id}`}
         data-omni-id={node.id}
-        className={node.className}
+        className={node.className ?? undefined}
         transform={transform}
         opacity={node.opacity}
         clipPath={node.clipPath ?? undefined}
@@ -956,7 +956,7 @@ export function renderNode(node: Node, doc: SvgDocument, selection: Selection): 
       <path
         key={`p-${node.id}`}
         data-omni-id={node.id}
-        className={node.className}
+        className={node.className ?? undefined}
         d={serializePathD(node.geometry)}
         fill={fillValue}
         fillOpacity={fillAlpha}
@@ -996,7 +996,7 @@ export function renderNode(node: Node, doc: SvgDocument, selection: Selection): 
       <text
         key={`t-${node.id}`}
         data-omni-id={node.id}
-        className={node.className}
+        className={node.className ?? undefined}
         x={node.x ?? 0}
         y={node.y ?? 0}
         fontSize={node.fontSize ?? 16}
@@ -1046,12 +1046,12 @@ export function renderNode(node: Node, doc: SvgDocument, selection: Selection): 
       <image
         key={`i-${node.id}`}
         data-omni-id={node.id}
-        className={node.className}
+        className={node.className ?? undefined}
         x={node.x ?? 0}
         y={node.y ?? 0}
         width={node.width}
         height={node.height}
-        href={node.href}
+        href={node.href ?? undefined}
         clipPath={node.clipPath ?? undefined}
         mask={node.mask ?? undefined}
         filter={node.filter ?? undefined}
@@ -1067,12 +1067,12 @@ export function renderNode(node: Node, doc: SvgDocument, selection: Selection): 
       <use
         key={`u-${node.id}`}
         data-omni-id={node.id}
-        className={node.className}
+        className={node.className ?? undefined}
         x={node.x ?? 0}
         y={node.y ?? 0}
         width={node.width}
         height={node.height}
-        href={node.href}
+        href={node.href ?? undefined}
         clipPath={node.clipPath ?? undefined}
         mask={node.mask ?? undefined}
         filter={node.filter ?? undefined}

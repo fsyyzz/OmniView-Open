@@ -1032,6 +1032,7 @@ export function cloneSelectedElements(
   if (selectedIds.size === 0) return { nextElements: elements, newSelectedIds: [] };
 
   const idMap = new Map<string, string>();
+  const groupMap = new Map<string, string>();
   const stamp = Date.now();
   const toClone = elements.filter(
     (el) =>
@@ -1052,6 +1053,19 @@ export function cloneSelectedElements(
           .filter((b: any) => idMap.has(b.id))
           .map((b: any) => ({ ...b, id: idMap.get(b.id)! }))
       : null;
+    const remapBinding = (binding: any) => {
+      if (!binding?.elementId) return binding;
+      if (!idMap.has(binding.elementId)) return binding;
+      return { ...binding, elementId: idMap.get(binding.elementId)! };
+    };
+    const groupIds = Array.isArray(el.groupIds)
+      ? el.groupIds.map((groupId: string) => {
+          if (!groupMap.has(groupId)) {
+            groupMap.set(groupId, `grp-${stamp}-${groupMap.size}-${groupId}`);
+          }
+          return groupMap.get(groupId)!;
+        })
+      : [];
 
     return {
       ...el,
@@ -1060,6 +1074,9 @@ export function cloneSelectedElements(
       y: (el.y || 0) + offsetY,
       containerId: newContainerId,
       boundElements: newBoundElements,
+      startBinding: remapBinding(el.startBinding),
+      endBinding: remapBinding(el.endBinding),
+      groupIds,
       seed: Math.floor(Math.random() * 100000) + idx,
       version: 1,
     };

@@ -25,5 +25,5 @@ $$\mathcal{U}_k = \{ c \in \text{Customers} \mid \exists e \in \text{Events}_k :
 
 ## 2. 依赖上游数据源
 
-- 核心交易事实：[orders.okf.md](/workspace/sales/tables/orders.okf.md)
-- 会员主数据：[customers.okf.md](/workspace/sales/tables/customers.okf.md)
+- 核心交易事实：[orders.okf.md](../tables/orders.okf.md)
+- 会员主数据：[customers.okf.md](../tables/customers.okf.md)

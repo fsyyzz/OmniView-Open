@@ -11,7 +11,7 @@ OmniViewer 是一个面向 **Visual Studio Code** 的高扩展性多格式文件
 | 特性模块 | 支持能力 | 底层引擎 | 性能与包体积开销 |
 | :--- | :--- | :--- | :--- |
 | **Markdown** | GFM 标准、扩展语法、任务列表 | Marked + DOMPurify | < 120KB (极速即时解析) |
-| **Mermaid** | 流程图、时序图、甘特图、状态图 | Mermaid.js 10+ | 按需动态载入 (Lazy Load) |
+| **Mermaid** | 流程图、时序图、甘特图、状态图 | Mermaid.js 13 | 按需动态载入 (Lazy Load) |
 | **PlantUML** | 架构图、类图、组件图、用例图 | 官方/私有 SVG 渲染服务 | 毫秒级 URL 映射 |
 | **SVG 矢量图**| 缩放平移、网格对齐、DOM 检查 | 原生 SVG 视口容器 | 零额外开销 |
 | **PDF 预览** | 多页翻页、自适应缩放、大纲目录 | PDF.js / 矢量分页 | 隔离沙箱按需载入 |
@@ -173,14 +173,14 @@ OmniViewer 在 Markdown 中提供专业 SVG 矢量驱动支持：包含 **代码
 ### 2. 模式二：引用工作区中的本地 SVG 文件
 支持使用标准 Markdown 图片语法 `![图表说明](./文件名.svg)` 直接加载并渲染当前工作区中的矢量图纸：
 
-![云原生微服务架构全景图](./cloud-infrastructure.svg)
+![云原生微服务架构全景图](../svg/cloud-infrastructure.svg)
 
 ---
 
 ## 六、工程开发任务检查清单
 
 - [x] 完成多驱动架构 (Driver-based Plugin Architecture) 接口定义
-- [x] 实现 Markdown GFM 规范与 Mermaid 10+ 异步渲染管线
+- [x] 实现 Markdown GFM 规范与 Mermaid 13 异步渲染管线
 - [x] 打通 PlantUML 在线与私有服务矢量编译
 - [x] 实现 SVG 交互式视口检查器 (平移、缩放、网格标尺)
 - [x] 实现高仿真多页 PDF 阅读器与翻页定位

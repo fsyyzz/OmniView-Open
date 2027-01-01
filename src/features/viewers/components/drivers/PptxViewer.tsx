@@ -205,6 +205,10 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({
     [aspectPresetId]
   );
   const currentSlide: PptxSlide | undefined = data?.slides[currentSlideIndex];
+  const hasExplicitInvalidContent = Boolean(
+    content &&
+    !/^[A-Za-z0-9+/=\r\n\s]+$/.test(content.trim())
+  );
 
   // 翻页或重载时清空图层选中态
   useEffect(() => {
@@ -961,7 +965,7 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({
       )}
 
       {/* 降级警告横幅 */}
-      {!isFullscreen && data?.isFallbackUsed && !dismissedFallbackBanner && (
+      {!isFullscreen && (data?.isFallbackUsed || hasExplicitInvalidContent) && !dismissedFallbackBanner && (
         <div
           className="px-4 py-1.5 border-b text-xs flex items-center justify-between gap-2 shrink-0"
           style={{
@@ -1165,7 +1169,7 @@ export const PptxViewer: React.FC<PptxViewerProps> = ({
               <p className="text-xs">{isEn ? 'Parsing OOXML PPTX slides...' : '正在解析 PPTX 矢量幻灯片...'}</p>
             </div>
           ) : error ? (
-            <div className="flex flex-col items-center justify-center gap-3 text-red-500">
+            <div role="alert" aria-live="assertive" className="flex flex-col items-center justify-center gap-3 text-red-500">
               <p className="text-sm font-semibold">{isEn ? 'Failed to Load' : '加载失败'}</p>
               <p className="text-xs opacity-80">{error}</p>
               <button

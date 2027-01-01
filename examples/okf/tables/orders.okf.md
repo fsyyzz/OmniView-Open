@@ -23,7 +23,7 @@ partition_by: DATE(created_at)
 | 字段名称 (Column) | 数据类型 (Type) | 模式 (Mode) | 语义说明与外键关联 (Description) | 示例取值 |
 | :--- | :---: | :---: | :--- | :--- |
 | `order_id` | `STRING` | REQUIRED | 全局唯一订单流水号，分布式雪花算法生成 | `ORD-202606-9812` |
-| `customer_id` | `STRING` | REQUIRED | 客户主体外键，关联 [customers](/workspace/sales/tables/customers.okf.md) 概念 | `CUST-88391` |
+| `customer_id` | `STRING` | REQUIRED | 客户主体外键，关联 [customers](./customers.okf.md) 概念 | `CUST-88391` |
 | `total_amount` | `FLOAT64` | REQUIRED | 订单折后实际结算金额（单位：美元） | `249.99` |
 | `currency` | `STRING` | REQUIRED | ISO 4217 结算货币代码 | `USD` |
 | `order_status` | `STRING` | REQUIRED | 状态机枚举：`PENDING`、`PAID`、`SHIPPED`、`DELIVERED` | `PAID` |
@@ -59,5 +59,5 @@ erDiagram
 
 ## 3. 关联拓扑与指标应用 (Joins & Lineage)
 
-- **客户主表关联**：通过 `customer_id` 与 [customers.okf.md](/workspace/sales/tables/customers.okf.md) 进行一对多关联。
-- **业务指标支持**：本表作为底层事实输入，直接用于计算周活跃指标 [weekly_active_users.okf.md](/workspace/sales/metrics/weekly_active_users.okf.md)。
+- **客户主表关联**：通过 `customer_id` 与 [customers.okf.md](./customers.okf.md) 进行一对多关联。
+- **业务指标支持**：本表作为底层事实输入，直接用于计算周活跃指标 [weekly_active_users.okf.md](../metrics/weekly_active_users.okf.md)。

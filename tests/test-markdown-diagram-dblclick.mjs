@@ -135,12 +135,13 @@ assert.strictEqual(resE.sourceLineOpened, null, '未开启双击编辑时严禁�
 
 console.log('  ✅ 双击逻辑仿真模拟全部通过！');
 
-console.log('--- 测试 4: Markmap 嵌入态解除 d3-zoom 双击劫持与独立灯箱 SVG 序列化契约检查 ---');
+console.log('--- 测试 4: Markmap 1.x 双击回调与独立灯箱 SVG 序列化契约检查 ---');
 const markmapViewerPath = path.resolve(process.cwd(), 'src/features/viewers/components/drivers/MarkmapViewer.tsx');
 const markmapViewerContent = fs.readFileSync(markmapViewerPath, 'utf8');
 assert.ok(
-  markmapViewerContent.includes("on('dblclick.zoom', null)"),
-  'MarkmapViewer 在 embedded 或传入 onDoubleClick 时必须移除 d3-zoom 默认的 dblclick.zoom 监听以防拦截双击打开灯箱'
+  !markmapViewerContent.includes("on('dblclick.zoom', null)") &&
+    markmapViewerContent.includes('onDoubleClick(e)'),
+  'MarkmapViewer 1.x 应直接透传双击回调，不依赖旧版 d3-zoom 监听清理'
 );
 assert.ok(
   markmapViewerContent.includes('normalizeMindmapContent'),

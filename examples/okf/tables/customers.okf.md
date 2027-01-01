@@ -11,7 +11,7 @@ owner: user-growth@omniview.internal
 # 👤 客户主数据维度表 (Customers Concept)
 
 > **知识图谱跳转测试**：
-> 点击关联链接可快速回跳至订单概念：[查看关联订单表](/workspace/sales/tables/orders.okf.md)
+> 点击关联链接可快速回跳至订单概念：[查看关联订单表](./orders.okf.md)
 
 ---
 

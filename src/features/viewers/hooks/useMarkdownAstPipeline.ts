@@ -476,12 +476,12 @@ export function useMarkdownAstPipeline({
           const encoded = encodeURIComponent(code);
           return `<div class="ov-echarts-inline-host" data-echarts-raw="${encoded}" data-suffix="${suffix}" data-source-line="${currentTokenStartLine}"></div>`;
         }
-        return origCode(codeOrToken, infostring, escaped);
+        return origCode(codeOrToken);
       };
 
       const origTable = customRenderer.table.bind(customRenderer);
       customRenderer.table = function (headerOrToken: any, body?: any) {
-        const rendered = origTable(headerOrToken, body);
+        const rendered = origTable(headerOrToken);
         return `<div class="ov-table-wrapper" data-source-line="${currentTokenStartLine}">${rendered}</div>`;
       };
       customRenderer.image = function (hrefOrToken: any, title?: any, text?: any) {
@@ -894,7 +894,7 @@ export function useMarkdownAstPipeline({
           }
           return `<li data-source-line="${itemLine}">${body}</li>\n`;
         }
-        return origListitem(itemOrText, task, checked);
+        return origListitem(itemOrText);
       };
 
       const renderHtmlToken = (

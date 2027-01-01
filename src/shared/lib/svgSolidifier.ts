@@ -414,7 +414,7 @@ export function solidifySvgString(svgText: string, options?: SolidifySvgOptions)
 
   // 2.4 固化箭头标记 (<marker>) 内部子元素
   result = result.replace(/<marker\b([^>]*)>([\s\S]*?)<\/marker>/gi, (match, mAttrs, mBody) => {
-    const solidBody = mBody.replace(/<(path|polygon|circle)\b([^>]*)>/gi, (mSub, tag, sAttrs) => {
+    const solidBody = mBody.replace(/<(path|polygon|circle)\b([^>]*)>/gi, (_match: string, tag: string, sAttrs: string) => {
       let updated = sAttrs;
       if (!/\bfill=/i.test(updated) || /\bfill="none"/i.test(updated)) {
         updated = updated.replace(/\bfill="none"/i, '') + ` fill="${lineColor}"`;

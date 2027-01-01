@@ -683,7 +683,6 @@ export function getMermaidConfig(themeOrIsDark?: ThemeId | string | boolean): Me
     fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     theme: isDark ? 'dark' : 'default',
     flowchart: {
-      htmlLabels: false,
       curve: 'basis',
       padding: 15,
       useMaxWidth: true,

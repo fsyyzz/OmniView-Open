@@ -1,6 +1,6 @@
 # Mermaid 动态图表全景展馆 (Mermaid Visual Gallery)
 
-> **引擎版本**：Mermaid.js v11+ | **渲染驱动**：OmniView Markdown & Diagram Engine | **作者**
+> **引擎版本**：Mermaid.js v13 | **渲染驱动**：OmniView Markdown & Diagram Engine | **作者**
 
 本文档全面演示 OmniView 渲染引擎对 **Mermaid** 丰富图表类型的解析能力，包含 **流程图、时序图、类图、状态机、甘特图、Git 工作流图与数据占比饼图**。支持暗色/亮色多主题自适应渲染！
 
@@ -131,7 +131,7 @@ gantt
     dateFormat YYYY-MM-DD
     section 核心驱动层
         Marked 语法树优化与安全隔离      :done, des1, 2026-08-01, 2026-08-12
-        Mermaid 11 异步图表渲染引擎     :done, des2, 2026-08-10, 2026-08-22
+        Mermaid 13 异步图表渲染引擎     :done, des2, 2026-08-10, 2026-08-22
         PlantUML 矢量代理协议接入       :done, des3, 2026-08-18, 2026-08-30
     section 交互与体验
         多主题切换系统 (暗黑/浅雅/羊皮)  :active, des4, 2026-09-01, 2026-09-10

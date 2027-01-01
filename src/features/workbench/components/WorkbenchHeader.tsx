@@ -709,9 +709,10 @@ export const WorkbenchHeader: React.FC<WorkbenchHeaderProps> = ({
               type="file"
               className="hidden"
               onChange={handleDirInputChange}
-              // @ts-expect-error webkitdirectory 非标准属性
-              webkitdirectory=""
-              directory=""
+              {...({
+                webkitdirectory: '',
+                directory: '',
+              } as Record<string, string>)}
               multiple
             />
             <button

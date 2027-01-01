@@ -13,18 +13,18 @@
 | **[typst/](./typst/)** | `.typ`, `.typst` | Typst AST + KaTeX + SVG | 现代学术出版排版、A4 出版级多页流、数学公式、大纲跳转 |
 | **[markdown/](./markdown/)** | `.md`, `.markdown` | marked + GFM + Callout + ECharts | GitHub 语义提醒块、多列卡片矩阵、Apache ECharts 商业图表、交互式 Task List、内嵌图表与数学公式 |
 | **[okf/](./okf/)** | `.okf`, `*.okf.md` | Google OKF Engine | 知识图谱模型、指标实体卡片、跨表关联与元数据解析 |
-| **[mermaid/](./mermaid/)** | `.mmd`, `.mermaid` | Mermaid.js v11+ | 独立流程图、时序图、用户旅程图、状态机双向实时编辑 |
+| **[mermaid/](./mermaid/)** | `.mmd`, `.mermaid` | Mermaid.js v13 | 独立流程图、时序图、用户旅程图、状态机双向实时编辑 |
 | **[plantuml/](./plantuml/)** | `.puml`, `.plantuml`, `.iuml` | PlantUML AST + SVG | 独立架构建模、组件拓扑、时序图与状态图实时编译 |
 | **[graphviz/](./graphviz/)** | `.dot`, `.gv` | `@hpcc-js/wasm-graphviz` | Web Worker WASM 离线有向图拓扑、网络依赖分析 |
 | **[svg/](./svg/)** | `.svg` | Native Chromium + DOMPurify | 高精度矢量图形查看器、标尺网格、10%-500% 平移缩放 |
-| **[pdf/](./pdf/)** | `.pdf` | Mozilla PDF.js v4+ Worker | 多页真实 PDF 光栅化、翻页缩放、双页排版与全文选词 |
+| **[pdf/](./pdf/)** | `.pdf` | Mozilla PDF.js 6 Worker | 多页真实 PDF 光栅化、翻页缩放、双页排版与全文选词 |
 | **[csv/](./csv/)** | `.csv` | Virtual Data Grid | 逗号分隔表格、多列排序、模糊搜索、统计汇总 |
 | **[tsv/](./tsv/)** | `.tsv` | Virtual Data Grid | 制表符分隔遥测数据、高密度大宽表浏览 |
 | **[json/](./json/)** | `.json` | Prism.js Syntax Engine | OpenAPI 规范、package.json、语法着色与格式化 |
 | **[yaml/](./yaml/)** | `.yaml`, `.yml` | Prism.js Syntax Engine | Kubernetes 声明式配置、云基础设施编排 |
 | **[xml/](./xml/)** | `.xml` | Prism.js Syntax Engine | Maven POM 依赖定义、企业级服务配置 |
 | **[code/](./code/)** | `.ts`, `.tsx`, `.js`, `.txt` | Prism.js Syntax Engine | 响应式状态机、React 组件、纯文本设计规范 |
-| **[markmap/](./markmap/)** | `.markmap`, `.mm`, `.km`, `.mindmap` | Markmap Lib + D3 Tree | 树形大纲思维导图、FreeMind XML、KityMinder JSON、节点折叠 |
+| **[markmap/](./markmap/)** | `.markmap`, `.mm`, `.km`, `.mindmap` | `@markmap/parse` + `@markmap/view` 1.x | 树形大纲思维导图、FreeMind XML、KityMinder JSON、节点折叠 |
 | **[docx/](./docx/)** | `.docx` | OOXML + JSZip + Docx Engine | Word 离线高保真排版、A4 拟真分页、多级导航大纲提取、纸张主题切换 |
 | **[pptx/](./pptx/)** | `.pptx` | OOXML + JSZip + PPTX Engine | PowerPoint 离线演播工作台、多页幻灯片预览、矢量形状渲染、表格矩阵 |
 | **[xlsx/](./xlsx/)** | `.xlsx`, `.xls` | OOXML + JSZip + XLSX Engine | Excel 多工作表数据报表、公式计算值检视、列特征画像、数据导出 |

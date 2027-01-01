@@ -1362,6 +1362,7 @@ const canvasSetSize: CommandHandler = (doc, sel, params) => {
       return ok(doc, sel);
     }
     const contentBox = unionRects(boxes);
+    if (!contentBox) return ok(doc, sel);
     const pad = Math.max(0, Number.isFinite(p.padding) ? Number(p.padding) : 24);
     const newW = Math.max(16, Math.round(contentBox.width + pad * 2));
     const newH = Math.max(16, Math.round(contentBox.height + pad * 2));

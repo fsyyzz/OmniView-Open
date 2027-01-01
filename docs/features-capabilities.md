@@ -75,17 +75,17 @@ OmniView 现已包含 **23 类专属文件格式驱动 (Viewer Drivers)**、**1 
 | 序号 | 功能模块 ID | 模块名称 | 涵盖文件格式 / 后缀 | 核心底层引擎 | 成熟度基线 |
 | :---: | :--- | :--- | :--- | :--- | :---: |
 | **01** | `markdown` | Markdown 深度排版引擎 | `.md`, `.markdown` | Marked Lexer AST + 原地块级 CRUD + KaTeX + Prism.js | 生产就绪 (P0) |
-| **02** | `mermaid` | Mermaid 独立图表画布 | `.mmd`, `.mermaid` | Mermaid.js v11+ (安全隔离管线) | 生产就绪 (P0) |
+| **02** | `mermaid` | Mermaid 独立图表画布 | `.mmd`, `.mermaid` | Mermaid.js v13 (安全隔离管线) | 生产就绪 (P0) |
 | **03** | `plantuml` | PlantUML 建模图工作台 | `.puml`, `.plantuml`, `.iuml` | 离线编码引擎 + 本地/远端多实例桥接 | 生产就绪 (P0) |
 | **04** | `graphviz` | Graphviz DOT 网络拓扑 | `.dot`, `.gv`, `.graphviz` | `@hpcc-js/wasm` (Web Worker + 主线程降级) | 生产就绪 (P0) |
 | **05** | `svg` | SVG v2 矢量编辑工作台 | `.svg` | 不可变文档模型 + 8 核心矢量工具 + 折线演化体系 | 生产就绪 (P0) |
-| **06** | `pdf` | PDF 现代多重视图阅读器 | `.pdf` | Mozilla PDF.js v4+ (Canvas 逐页加速) | 生产就绪 (P0) |
+| **06** | `pdf` | PDF 现代多重视图阅读器 | `.pdf` | Mozilla PDF.js v6 (Canvas 逐页加速) | 生产就绪 (P0) |
 | **07** | `csv` | CSV/TSV 动态网格与数据画像 | `.csv`, `.tsv` | RFC 4180 流式解析器 + 虚拟化行列排版 | 生产就绪 (P0) |
 | **08** | `notebook` | Jupyter Notebook 离线分析器 | `.ipynb` | 纯前端 Jupyter v4 AST 语法流式解析 | 生产就绪 (P0) |
 | **09** | `typst` | Typst 现代出版排版引擎 | `.typ`, `.typst` | 纯端侧 AST 增量解析 + A4 2.0 纸张排版 | 生产就绪 (P1) |
 | **10** | `excalidraw` | Excalidraw 手绘白板工作室 | `.excalidraw`, `.excalidraw.json` | `@excalidraw/excalidraw` 纯前端内核 | 生产就绪 (P1) |
 | **11** | `domainstory`| DDD 领域建模与故事设计器 | `.ddd` | 统一 DDD 5 大视图模型与领域故事引擎 | 生产就绪 (P1) |
-| **12** | `mindmap` | 思维导图与 Markmap 工作台 | `.markmap`, `.mm`, `.mindmap`, `.km` | Markmap 矢量树 + D3.js 几何变换 | 生产就绪 (P0) |
+| **12** | `mindmap` | 思维导图与 Markmap 工作台 | `.markmap`, `.mm`, `.mindmap`, `.km` | `@markmap/parse` + `@markmap/view` 1.x | 生产就绪 (P0) |
 | **13** | `structured` | 结构化数据全景检视器 | `.json`, `.yaml`, `.yml`, `.toml`, `.xml` | 统一结构化 AST + 跨格式双向序列化 | 生产就绪 (P0) |
 | **14** | `docx` | Word (.docx) 高保真纸张阅读器 | `.docx` | OOXML AST + `docx-preview` + 智能分页引擎 | 生产就绪 (P0) |
 | **15** | `pptx` | PowerPoint (.pptx) 矢量演播工作台 | `.pptx` | 纯 TS OOXML AST + 母版/图表矢量解析引擎 | 生产就绪 (P0) |
@@ -136,7 +136,7 @@ OmniView 现已包含 **23 类专属文件格式驱动 (Viewer Drivers)**、**1 
 
 * **驱动定位**: 敏捷架构设计、时序逻辑验证与系统流转可视化的标准图表环境。
 * **文件支持**: `.mmd`, `.mermaid`。
-* **底层引擎与技术栈**: Mermaid.js v11+，集成 `mermaidConfig.ts` 自适应主题渲染器。
+* **底层引擎与技术栈**: Mermaid.js v13，集成 `mermaidConfig.ts` 自适应主题渲染器。
 * **核心能力清单**:
   1. **全语法类型支持**: Flowchart (流程图)、Sequence (时序图)、Class (类图)、State (状态机)、Gantt (甘特图)、Pie (饼图)、GitGraph (分支演进图)、C4 架构图、Entity Relationship (ER 关系图)、Requirement (需求追踪图)；
   2. **高对比度双主题自适应**: 自动根据 VS Code 宿主当前主题无缝切换明亮/暗黑着色，彻底解决传统 Mermaid 暗黑模式下文字黑底黑字不可读顽疾；
@@ -235,7 +235,7 @@ OmniView 现已包含 **23 类专属文件格式驱动 (Viewer Drivers)**、**1 
 
 * **驱动定位**: 论文文献、技术白皮书、产品手册、扫描图书与电子凭据的工业级现代化沉浸阅读器。
 * **文件支持**: `.pdf`。
-* **底层引擎与技术栈**: Mozilla PDF.js v4+，结合 HTML5 Canvas 2D 逐页分块光栅化、高精度 TextLayer 与 React 19 渲染控制。
+* **底层引擎与技术栈**: Mozilla PDF.js v6，结合 HTML5 Canvas 2D 逐页分块光栅化、高精度 TextLayer 与 React 19 渲染控制。
 * **核心能力清单**:
   1. **三维排版阅读模式**:
      * 连续滚动流 (Continuous Scroll): 垂直无限流式滑阅；
@@ -409,7 +409,7 @@ OmniView 现已包含 **23 类专属文件格式驱动 (Viewer Drivers)**、**1 
 
 * **驱动定位**: 脑暴思考、知识图谱梳理、方案提纲与文档层级结构可视化的思维导图工具。
 * **文件支持**: `.markmap`, `.mm`, `.mindmap`, `.km` (百度脑图 KityMinder)。
-* **底层引擎与技术栈**: Markmap 矢量树引擎 + D3.js 动力学排版变换。
+* **底层引擎与技术栈**: `@markmap/parse` 解析 Markdown，`@markmap/view` 绘制并支持 SVG 思维导图交互。
 * **核心能力清单**:
   1. **多源格式兼容解析**:
      * 原生 Markdown 树状层级自动投射为导图；

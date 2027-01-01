@@ -5,7 +5,7 @@
  * 方案 C (TextLayer 选词复制、彩色划词高亮、便签批注导出、高清快照与全屏演示)
  */
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import {
   ChevronLeft,
   ChevronRight,
@@ -299,15 +299,12 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
     return () => clearTimeout(timer);
   }, [currentPage, zoom, viewMode, annotations, activeFileName, isLoading, pdfDoc]);
 
-  const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
-  pdfDocRef.current = pdfDoc;
+  const pdfLoadingTaskRef = useRef<PDFDocumentLoadingTask | null>(null);
 
   // 组件卸载时安全释放 PDF.js Worker 与内存缓冲区
   useEffect(() => {
     return () => {
-      if (pdfDocRef.current) {
-        pdfDocRef.current.destroy().catch(() => {});
-      }
+      void pdfLoadingTaskRef.current?.destroy().catch(() => {});
     };
   }, []);
 
@@ -316,11 +313,12 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      if (pdfDocRef.current) {
-        pdfDocRef.current.destroy().catch(() => {});
-        pdfDocRef.current = null;
+      if (pdfLoadingTaskRef.current) {
+        await pdfLoadingTaskRef.current.destroy().catch(() => {});
+        pdfLoadingTaskRef.current = null;
       }
-      const { doc, rawBytes: loadedBytes } = await loadPdfDocument(source);
+      const { doc, rawBytes: loadedBytes, loadingTask } = await loadPdfDocument(source);
+      pdfLoadingTaskRef.current = loadingTask;
       setPdfDoc(doc);
       setRawBytes(loadedBytes);
       setTotalPages(doc.numPages);
@@ -794,7 +792,9 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({
   // 9. 原生 PDF 下载
   const handleDownload = () => {
     if (!rawBytes) return;
-    const blob = new Blob([rawBytes], { type: 'application/pdf' });
+    const blobBuffer = new ArrayBuffer(rawBytes.byteLength);
+    new Uint8Array(blobBuffer).set(rawBytes);
+    const blob = new Blob([blobBuffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

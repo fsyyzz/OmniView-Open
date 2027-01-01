@@ -234,7 +234,11 @@ export function generateSamplePdfBytes(): Uint8Array {
  */
 export async function loadPdfDocument(
   source?: string | Uint8Array | ArrayBuffer
-): Promise<{ doc: pdfjsLib.PDFDocumentProxy; rawBytes: Uint8Array }> {
+): Promise<{
+  doc: pdfjsLib.PDFDocumentProxy;
+  rawBytes: Uint8Array;
+  loadingTask: pdfjsLib.PDFDocumentLoadingTask;
+}> {
   let rawBytes: Uint8Array;
 
   if (source instanceof Uint8Array) {
@@ -254,12 +258,12 @@ export async function loadPdfDocument(
 
   const loadingTask = pdfjsLib.getDocument({
     data: rawBytes,
-    cMapUrl: 'https://unpkg.com/pdfjs-dist@4.10.38/cmaps/',
+    cMapUrl: 'https://unpkg.com/pdfjs-dist@6.5.438/cmaps/',
     cMapPacked: true,
   });
 
   const doc = await loadingTask.promise;
-  return { doc, rawBytes };
+  return { doc, rawBytes, loadingTask };
 }
 
 /**
@@ -316,6 +320,7 @@ export function renderPageToCanvas(
     if (isCancelled) return;
 
     renderTask = page.render({
+      canvas,
       canvasContext: ctx,
       viewport,
     });

@@ -190,7 +190,7 @@ export const MermaidBlock: React.FC<MermaidBlockProps> = React.memo(({
       a.click();
       URL.revokeObjectURL(url);
     } else {
-      onDownloadSvg();
+      onDownloadSvg?.();
     }
   };
 

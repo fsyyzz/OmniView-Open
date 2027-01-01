@@ -4,7 +4,7 @@
 
 ## 环境要求
 
-- **Node.js** `>= 24`（与 `package.json` → `engines.node` 一致）
+- **Node.js** `>= 22.13.0`（与 `package.json` → `engines.node` 一致）
 - **npm**（仓库当前以 npm 为默认包管理器）
 - 可选：**VS Code** `>= 1.85`，用于安装与验证 VSIX
 

@@ -289,6 +289,18 @@ assert.strictEqual(ungrouped[0].groupIds.length, 0, '解组后 groupIds 应清�
 const clonedRes = cloneSelectedElements(alignInput, new Set(['a1']), 30, 30);
 assert.strictEqual(clonedRes.nextElements.length, 4, '克隆后图元总数应 +1');
 assert.strictEqual(clonedRes.nextElements[3].x, 50, '克隆图元 X 坐标应偏移 +30');
+
+const cloneTopology = [
+  { id: 'b1', type: 'rectangle', x: 10, y: 10, width: 40, height: 40, groupIds: ['g1'], boundElements: [{ id: 'a1', type: 'arrow' }] },
+  { id: 'b2', type: 'rectangle', x: 200, y: 10, width: 40, height: 40, groupIds: [], boundElements: [{ id: 'a1', type: 'arrow' }] },
+  { id: 'a1', type: 'arrow', x: 50, y: 30, width: 150, height: 0, points: [[0, 0], [150, 0]], startBinding: { elementId: 'b1', port: 'e' }, endBinding: { elementId: 'b2', port: 'w' }, groupIds: ['g1'] },
+];
+const clonedTopology = cloneSelectedElements(cloneTopology, new Set(['b1', 'a1']), 20, 20);
+const clonedB1 = clonedTopology.nextElements.find(el => el.id !== 'b1' && el.type === 'rectangle');
+const clonedArrow = clonedTopology.nextElements.find(el => el.id !== 'a1' && el.type === 'arrow');
+assert.strictEqual(clonedB1.groupIds[0] !== 'g1', true, '克隆图元应生成独立分组 ID');
+assert.strictEqual(clonedArrow.startBinding.elementId, clonedB1.id, '克隆箭头起点应绑定到克隆节点');
+assert.strictEqual(clonedArrow.endBinding.elementId, 'b2', '克隆箭头外部终点应保留原绑定');
 console.log('✅ 图层排序、克隆与编组解组测试通过');
 
 // 17. 测试单选图形（矩形/菱形/椭圆/文本/箭头/画笔）相对画布靠左/靠右/靠上/靠下/居中对齐

@@ -5,10 +5,10 @@
 <p align="left">
   <a href="https://marketplace.visualstudio.com/items?itemName=zhouzan.omniview"><img src="https://img.shields.io/visual-studio-marketplace/v/zhouzan.omniview?style=flat-square&color=blue&logo=visual-studio-code" alt="Marketplace Version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="./docs/architecture.md"><img src="https://img.shields.io/badge/Tests-101%20Passing-brightgreen?style=flat-square" alt="Tests" /></a>
+  <a href="./docs/architecture.md"><img src="https://img.shields.io/badge/Tests-105%20Passing-brightgreen?style=flat-square" alt="Tests" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Offline-100%25-orange?style=flat-square" alt="100% Offline" /></a>
   <a href="#"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react" alt="React 19" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/TypeScript-5.7+-blue?style=flat-square&logo=typescript" alt="TypeScript" /></a>
+  <a href="#"><img src="https://img.shields.io/badge/TypeScript-7.1+-blue?style=flat-square&logo=typescript" alt="TypeScript" /></a>
   <a href="./CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square" alt="PRs Welcome" /></a>
 </p>
 
@@ -53,7 +53,7 @@ OmniView employs a unified driver routing matrix. Below is an overview of suppor
 
 | Domain | Core Formats | Highlights & Core Capabilities |
 | :--- | :--- | :--- |
-| **Technical Docs & Academia** | **Markdown** (`.md`), **Word** (`.docx`), **PDF** (`.pdf`), **EPUB** (`.epub`), **Typst** (`.typ`), **Jupyter** (`.ipynb`) | • **Markdown**: Mermaid / PlantUML / Graphviz / KaTeX mixing, FNV-1a incremental diffing, in-place block CRUD editing, and selection formatting<br>• **Word**: A4 print-faithful pagination, paper/parchment/dark reading modes, one-click PDF export<br>• **PDF**: Mozilla PDF.js v4+ rasterizer, cursor-anchored focal zoom, side-by-side spread reading<br>• **EPUB**: Dual-page spread layout, 3D page flip transitions, reading progress persistence<br>• **Typst**: Pure client-side AST compiler, A4 2.0 print pagination, and KaTeX math formulas<br>• **Jupyter**: v4 format offline rendering, execution counter badges, ANSI traceback coloring |
+| **Technical Docs & Academia** | **Markdown** (`.md`), **Word** (`.docx`), **PDF** (`.pdf`), **EPUB** (`.epub`), **Typst** (`.typ`), **Jupyter** (`.ipynb`) | • **Markdown**: Mermaid / PlantUML / Graphviz / KaTeX mixing, FNV-1a incremental diffing, in-place block CRUD editing, and selection formatting<br>• **Word**: A4 print-faithful pagination, paper/parchment/dark reading modes, one-click PDF export<br>• **PDF**: Mozilla PDF.js 6 rasterizer, cursor-anchored focal zoom, side-by-side spread reading<br>• **EPUB**: Dual-page spread layout, 3D page flip transitions, reading progress persistence<br>• **Typst**: Pure client-side AST compiler, A4 2.0 print pagination, and KaTeX math formulas<br>• **Jupyter**: v4 format offline rendering, execution counter badges, ANSI traceback coloring |
 | **Diagrams & Architecture** | **DDD Studio** (`.ddd`), **Mermaid** (`.mmd`), **PlantUML** (`.puml`), **Graphviz** (`.dot`), **Markmap** (`.markmap`), **Excalidraw** (`.excalidraw`), **SVG Studio** (`.svg`) | • **DDD Modeling**: Unified `.ddd` format for Domain Storytelling, Event Storming, Context Map, Core Domain Chart, and Context Canvas, with multi-group stage-flow horizontal layout & step player<br>• **Diagram Engines**: Mermaid 14-theme panorama, PlantUML sequence/mindmap, Graphviz DOT 7 WASM layout engines with native vector solidifier<br>• **Markmap / Mindmap**: Bidirectional split-screen source editing and interactive outline navigation<br>• **Excalidraw**: Interactive whiteboard canvas, schema self-healing, preset architecture templates<br>• **SVG Studio v2**: Immutable document model, 8 core vector tools, polyline midpoint evolution |
 | **Office & Data Insights** | **Excel** (`.xlsx`, `.xls`), **CSV / TSV** (`.csv`, `.tsv`), **PowerPoint** (`.pptx`), **Modern Images** (`.png`, `.jpg`, `.webp`, `.gif`, `.svg`, etc.) | • **Excel**: Pure client-side multi-sheet decoding, column data profiling, quantile metrics, and sparklines<br>• **CSV / TSV**: RFC 4180 parsing, sticky headers, fast full-text filtering, multi-column sorting<br>• **PowerPoint**: Client-side vector slide presentation, speaker notes drawer, keyboard navigation<br>• **Image & Eyedropper**: 10%~3200% smooth zoom, 16x floating magnifier eyedropper, EXIF metadata extraction |
 | **Cloud-Native & Config** | **Dockerfile**, **Docker Compose** (`.yml`), **Kubernetes** (`.yaml`), **Structured Data** (`.json`, `.yaml`, `.toml`, `.xml`), **HTML5** (`.html`) | • **Dockerfile**: Multi-stage build DAG dependency flow, instruction layering, static best-practice linting<br>• **Docker Compose**: Service dependency topology, network cluster isolation, volume graphs, secret masking<br>• **Kubernetes**: 4-tier gravity topology, cross-resource selector auto-linking, missing probe diagnostics<br>• **Structured Data**: Bidirectional JSON ⇄ YAML ⇄ TOML ⇄ XML offline conversion & mindmap projection<br>• **HTML5 Sandbox**: Strict dual-layer iframe sandbox, desktop/tablet/mobile viewport simulation, split editing |
@@ -67,6 +67,9 @@ OmniView employs a unified driver routing matrix. Below is an overview of suppor
 ---
 
 ## Quick Start
+
+> [!IMPORTANT]
+> Local development, tests, and builds require Node.js 22.13.0 or later.
 
 ### Local Development
 
@@ -83,7 +86,7 @@ npm run dev
 ### Automated Testing & Quality Gates
 
 ```bash
-# Run the complete test suite (101/101 test suites)
+# Run all 105 automated test files
 npm test
 
 # Run full physical verification & build (TypeScript check, Codex Linter, doc consistency, architecture validation)
@@ -106,7 +109,7 @@ npm run build:plugin
 npm run package:vsix
 
 # 3. Install into your local VS Code editor
-code --install-extension omniview-1.4.44.vsix --force
+code --install-extension omniview-1.5.0.vsix --force
 ```
 
 After installation, right-click any supported file in the VS Code Explorer and choose **"Open with OmniView"**, or click **"Open Preview to the Side"** in the top-right editor title bar.

@@ -247,7 +247,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
+          node-version: '24'
           cache: 'npm'
       - run: npm ci
       - run: npm run test
@@ -288,7 +288,7 @@ flowchart TD
     Lexer --> Branch{识别块级标签?}
     
     Branch -->|code 块 / 语法高亮| Prism[Prism.js 语法着色引擎]
-    Branch -->|mermaid 图表| MEngine[Mermaid 11+ 异步渲染管道]
+    Branch -->|mermaid 图表| MEngine[Mermaid 13 异步渲染管道]
     Branch -->|plantuml 图表| PEngine[PlantUML 矢量解析服务]
     Branch -->|svg 矢量图| SEngine[原生 SVG 视口沙箱]
     

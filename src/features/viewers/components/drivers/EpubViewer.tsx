@@ -731,7 +731,7 @@ export const EpubViewer: React.FC<EpubViewerProps> = ({
           toc={book?.toc || []}
           filteredToc={filteredToc}
           tocSearch={tocSearch}
-          currentChapter={currentChapter}
+          currentChapter={currentChapter ?? null}
           themeStyles={themeStyles}
           onClose={() => setShowToc(false)}
           onSearchChange={setTocSearch}

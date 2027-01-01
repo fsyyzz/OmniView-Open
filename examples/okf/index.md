@@ -23,14 +23,14 @@ specification_version: 0.1
 ## 📚 概念导航目录 (Concepts Hierarchy)
 
 ### 1. 核心事实与维度数据表 (Tables)
-- 📦 [orders.md](tables/orders.md) —— 电商核心订单事实表 (`type: BigQuery Table`, 包含订单流水、金额、外键与 Mermaid ER 实体关系)。
-- 👤 [customers.md](tables/customers.md) —— 客户注册与画像维度表 (`type: BigQuery Table`, 包含会员等级与生命周期阶段)。
+- 📦 [orders.md](tables/orders.md)：电商核心订单事实表 (`type: BigQuery Table`, 包含订单流水、金额、外键与 Mermaid ER 实体关系)。
+- 👤 [customers.md](tables/customers.md)：客户注册与画像维度表 (`type: BigQuery Table`, 包含会员等级与生命周期阶段)。
 
 ### 2. 业务指标与统计口径 (Metrics)
-- 📈 [weekly_active_users.md](metrics/weekly_active_users.md) —— 周活跃买家数 (`type: Metric`, 包含 LaTeX 严格数学集合推导与 SLA 说明)。
+- 📈 [weekly_active_users.md](metrics/weekly_active_users.md)：周活跃买家数 (`type: Metric`, 包含 LaTeX 严格数学集合推导与 SLA 说明)。
 
 ### 3. 原生扩展名演示
-- 🧩 [knowledge-catalog.okf](knowledge-catalog.okf) —— 原生 `.okf` 后缀知识包概念文件。
+- 🧩 [knowledge-catalog.okf](knowledge-catalog.okf)：原生 `.okf` 后缀知识包概念文件。
 
 ---
 

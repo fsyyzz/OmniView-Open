@@ -5,10 +5,10 @@
 <p align="left">
   <a href="https://marketplace.visualstudio.com/items?itemName=zhouzan.omniview"><img src="https://img.shields.io/visual-studio-marketplace/v/zhouzan.omniview?style=flat-square&color=blue&logo=visual-studio-code" alt="Marketplace Version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="./docs/architecture.md"><img src="https://img.shields.io/badge/Tests-101%20Passing-brightgreen?style=flat-square" alt="Tests" /></a>
+  <a href="./docs/architecture.md"><img src="https://img.shields.io/badge/Tests-105%20Passing-brightgreen?style=flat-square" alt="Tests" /></a>
   <a href="#"><img src="https://img.shields.io/badge/Offline-100%25-orange?style=flat-square" alt="100% Offline" /></a>
   <a href="#"><img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react" alt="React 19" /></a>
-  <a href="#"><img src="https://img.shields.io/badge/TypeScript-5.7+-blue?style=flat-square&logo=typescript" alt="TypeScript" /></a>
+  <a href="#"><img src="https://img.shields.io/badge/TypeScript-7.1+-blue?style=flat-square&logo=typescript" alt="TypeScript" /></a>
   <a href="./CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square" alt="PRs Welcome" /></a>
 </p>
 
@@ -53,8 +53,8 @@ OmniView 采用统一的驱动路由体系，核心格式分类能力如下（�
 
 | 领域分类 | 核心支持格式 | 核心能力与特色亮点 |
 | :--- | :--- | :--- |
-| **专业文档与学术** | **Markdown** (`.md`), **Word** (`.docx`), **PDF** (`.pdf`), **EPUB** (`.epub`), **Typst** (`.typ`), **Jupyter** (`.ipynb`) | • **Markdown**：Mermaid / PlantUML / Graphviz / KaTeX 混排、FNV-1a 增量渲染、块级原地 CRUD 编辑与划选格式化<br>• **Word**：A4 纸张拟真排版、原纸/羊皮纸/夜间三重视效、一键导出 PDF<br>• **PDF**：Mozilla PDF.js v4+ 光栅化内核、光标锚定缩放 (Focal Zoom)、双页跨页阅读<br>• **EPUB**：EPUB 3/2 目录、CSS 与相对资源、全书搜索、书签/划线/笔记及进度记忆<br>• **Typst**：纯端侧 AST 编译器与 A4 2.0 打印分页排版<br>• **Jupyter**：v4 格式离线解析、执行计数器徽标与 ANSI Traceback 着色 |
-| **图表与架构建模** | **DDD 统一视图** (`.ddd`), **Mermaid** (`.mmd`), **PlantUML** (`.puml`), **Graphviz** (`.dot`), **Markmap (Mindmap)** (`.markmap`), **Excalidraw** (`.excalidraw`), **SVG Studio** (`.svg`) | • **DDD 领域建模**：统一 `.ddd` 承载领域故事、事件风暴、上下文映射、核心域投资四象限与战略画布，带多 Group 阶段流横向排布与演播回放<br>• **图表引擎矩阵**：Mermaid 14 主题联动、PlantUML 企业级时序/脑图、Graphviz DOT 7 大 WASM 布局引擎与原生矢量固化器<br>• **Markmap / Mindmap 思维导图**：双向源码分屏与交互式大纲导航<br>• **Excalidraw**：交互手绘白板、容错自愈与预置架构模板<br>• **SVG Studio v2**：不可变文档模型、8 种核心矢量工具与折线手柄演化 |
+| **专业文档与学术** | **Markdown** (`.md`), **Word** (`.docx`), **PDF** (`.pdf`), **EPUB** (`.epub`), **Typst** (`.typ`), **Jupyter** (`.ipynb`) | • **Markdown**：Mermaid / PlantUML / Graphviz / KaTeX 混排、FNV-1a 增量渲染、块级原地 CRUD 编辑与划选格式化<br>• **Word**：A4 纸张拟真排版、原纸/羊皮纸/夜间三重视效、一键导出 PDF<br>• **PDF**：Mozilla PDF.js v6 光栅化内核、光标锚定缩放 (Focal Zoom)、双页跨页阅读<br>• **EPUB**：EPUB 3/2 目录、CSS 与相对资源、全书搜索、书签/划线/笔记及进度记忆<br>• **Typst**：纯端侧 AST 编译器与 A4 2.0 打印分页排版<br>• **Jupyter**：v4 格式离线解析、执行计数器徽标与 ANSI Traceback 着色 |
+| **图表与架构建模** | **DDD 统一视图** (`.ddd`), **Mermaid** (`.mmd`), **PlantUML** (`.puml`), **Graphviz** (`.dot`), **Markmap (Mindmap)** (`.markmap`), **Excalidraw** (`.excalidraw`), **SVG Studio** (`.svg`) | • **DDD 领域建模**：统一 `.ddd` 承载领域故事、事件风暴、上下文映射、核心域投资四象限与战略画布，带多 Group 阶段流横向排布与演播回放<br>• **图表引擎矩阵**：Mermaid 14 种主题联动、PlantUML 企业级时序/脑图、Graphviz DOT 7 大 WASM 布局引擎与原生矢量固化器<br>• **Markmap / Mindmap 思维导图**：双向源码分屏与交互式大纲导航<br>• **Excalidraw**：交互手绘白板、容错自愈与预置架构模板<br>• **SVG Studio v2**：不可变文档模型、8 种核心矢量工具与折线手柄演化 |
 | **数据与现代办公** | **Excel** (`.xlsx`, `.xls`), **CSV / TSV** (`.csv`, `.tsv`), **PowerPoint** (`.pptx`), **现代图像** (`.png`, `.jpg`, `.webp`, `.gif`, `.svg` 等) | • **Excel**：纯前端解包多工作表、列特征画像 (Data Profiling)、分位数统计与 Sparklines 迷你图<br>• **CSV / TSV**：RFC 4180 容错解析、吸顶表头、快速检索与多列排序<br>• **PowerPoint**：离线解包矢量放映、演讲者备注抽屉与键盘快捷切页<br>• **图像与取色器**：10%~3200% 平滑缩放、16x 悬浮放大镜取色器与 EXIF 元数据提取 |
 | **云原生与配置** | **Dockerfile**, **Docker Compose** (`.yml`), **Kubernetes** (`.yaml`), **结构化数据** (`.json`, `.yaml`, `.toml`, `.xml`), **HTML5** (`.html`) | • **Dockerfile**：多阶段构建 DAG 依赖流向、指令分层分类透视与最佳实践静态体检<br>• **Docker Compose**：服务依赖拓扑图谱、网络隔离簇、卷挂载关系与敏感字段脱敏<br>• **Kubernetes 清单**：四层引力拓扑图、跨资源 Selector 自动连线与探针断链体检<br>• **结构化数据**：JSON ⇄ YAML ⇄ TOML ⇄ XML 离线双向互转与思维导图投影<br>• **HTML5 沙箱**：受控双层 iframe 隔离沙箱、桌面/平板/手机多视口切换与分屏协同 |
 
@@ -70,6 +70,9 @@ OmniView 采用统一的驱动路由体系，核心格式分类能力如下（�
 
 ### 本地开发与体验
 
+> [!IMPORTANT]
+> 本地开发、测试和构建需要 Node.js 22.13.0 或更高版本。
+
 ```bash
 # 1. 克隆仓库并安装依赖
 git clone https://github.com/fsyyzz/OmniView.git
@@ -83,7 +86,7 @@ npm run dev
 ### 自动化测试与工程门禁
 
 ```bash
-# 运行 101 套单元测试与格式驱动验证套件
+# 运行 105 套单元测试与格式驱动验证套件
 npm test
 
 # 运行完整物理门禁与工程构建（含 TypeScript 类型检查、Codex Linter、文档一致性与架构校验）
@@ -106,7 +109,7 @@ npm run build:plugin
 npm run package:vsix
 
 # 3. 安装到本地 VS Code 编辑器
-code --install-extension omniview-1.4.44.vsix --force
+code --install-extension omniview-1.5.0.vsix --force
 ```
 
 安装完成后，在 VS Code 资源管理器中右键任意支持的文件，选择 **“使用 OmniView 打开”**，或在编辑器右上角点击 **“在侧边打开预览”**。

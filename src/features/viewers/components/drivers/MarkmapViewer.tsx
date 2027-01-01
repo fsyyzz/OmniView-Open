@@ -3,11 +3,11 @@
  * 支持整篇文档大纲树形交互、动态展开折叠、节点搜索定位、高清 SVG/PNG 矢量导出
  */
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { Transformer } from 'markmap-lib';
-import { Markmap, IMarkmapOptions } from 'markmap-view';
+import { toPlainText, type MarkmapNode } from '@markmap/core';
+import { parse } from '@markmap/parse';
+import { Markmap, resolveViewOptions } from '@markmap/view';
 
-type IPureNode = ReturnType<Transformer['transform']>['root'];
-type INode = Parameters<NonNullable<IMarkmapOptions['color']>>[0];
+type IPureNode = MarkmapNode;
 import {
   Network,
   ZoomIn,
@@ -180,42 +180,22 @@ function calculateTreeMetrics(node?: IPureNode | null): { totalNodes: number; ma
   return { totalNodes: total, maxDepth };
 }
 
-function setNodeFoldRecursively(node: IPureNode, maxDepth: number, currentDepth = 0): void {
-  if (!node) return;
-  const hasChildren = Boolean(node.children && node.children.length > 0);
-  if (hasChildren) {
-    const shouldFold = currentDepth >= maxDepth;
-    node.payload = {
-      ...node.payload,
-      fold: shouldFold ? 1 : 0,
-    };
-    for (const child of node.children) {
-      setNodeFoldRecursively(child, maxDepth, currentDepth + 1);
-    }
-  }
-}
-
 function searchAndExpandMatches(
   node: IPureNode,
-  query: string,
-  parentAncestors: IPureNode[] = []
+  query: string
 ): { matchedNodes: IPureNode[]; count: number } {
   if (!node || !query) return { matchedNodes: [], count: 0 };
   const matches: IPureNode[] = [];
-  const cleanContent = (node.content || '').replace(/<[^>]+>/g, '').toLowerCase();
+  const cleanContent = toPlainText(node.content).toLowerCase();
 
   const isMatched = cleanContent.includes(query.toLowerCase());
   if (isMatched) {
     matches.push(node);
-    // Unfold all ancestors so match is visible
-    for (const ancestor of parentAncestors) {
-      ancestor.payload = { ...ancestor.payload, fold: 0 };
-    }
   }
 
   if (node.children && node.children.length > 0) {
     for (const child of node.children) {
-      const sub = searchAndExpandMatches(child, query, [...parentAncestors, node]);
+      const sub = searchAndExpandMatches(child, query);
       matches.push(...sub.matchedNodes);
     }
   }
@@ -245,8 +225,6 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
-  const transformer = useMemo(() => new Transformer(), []);
-
   // Compute AST root & metrics (supports Markdown, FreeMind .mm XML, KityMinder .km JSON)
   const { rootNode, metrics } = useMemo(() => {
     const normalized = normalizeMindmapContent(content);
@@ -254,14 +232,14 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
       return { rootNode: null, metrics: { totalNodes: 0, maxDepth: 0 } };
     }
     try {
-      const { root } = transformer.transform(normalized);
+      const { root } = parse(normalized);
       const m = calculateTreeMetrics(root);
       return { rootNode: root, metrics: m };
     } catch (err) {
-      console.error('Markmap transformation error:', err);
+      console.error('Markmap parsing error:', err);
       return { rootNode: null, metrics: { totalNodes: 0, maxDepth: 0 } };
     }
-  }, [content, transformer]);
+  }, [content]);
 
   // Color palette selection
   const activePalette = useMemo(() => {
@@ -271,19 +249,6 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
     if (theme === 'nord') return NORD_PALETTE;
     return isDarkTheme ? DARK_PALETTE : LIGHT_PALETTE;
   }, [theme, isDarkTheme]);
-
-  const colorFunction = useCallback(
-    (node: INode) => {
-      if (node.state && typeof node.state.path === 'string') {
-        const parts = node.state.path.split('.');
-        const branchIndex = parseInt(parts[1] || '0', 10);
-        const idx = isNaN(branchIndex) ? 0 : branchIndex;
-        return activePalette[Math.abs(idx) % activePalette.length];
-      }
-      return activePalette[0];
-    },
-    [activePalette]
-  );
 
   // Close export menu on outside click
   useEffect(() => {
@@ -306,43 +271,29 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
     const rootClone = JSON.parse(JSON.stringify(rootNode)) as IPureNode;
     currentRootRef.current = rootClone;
 
-    const options: Partial<IMarkmapOptions> = {
-      autoFit: true,
+    const options = resolveViewOptions({}, {
+      theme: 'classic',
+      color: activePalette,
+      colorScheme: isDarkTheme ? 'dark' : 'light',
       duration: 350,
-      color: colorFunction,
-      maxWidth: 420,
-      spacingHorizontal: 80,
-      spacingVertical: 12,
-      paddingX: 12,
-      initialExpandLevel: 3,
-    };
+      wrapWidth: 420,
+      levelGap: 80,
+      siblingGap: 12,
+      foldLevel: 3,
+    }).options;
 
     if (!markmapRef.current) {
       try {
-        markmapRef.current = Markmap.create(svgRef.current, options, rootClone);
+        markmapRef.current = Markmap.create(svgRef.current, rootClone, options);
+        markmapRef.current.fit();
       } catch (err) {
         console.error('Failed to create Markmap instance:', err);
       }
     } else {
-      markmapRef.current.setOptions(options);
-      markmapRef.current.setData(rootClone).then(() => {
-        markmapRef.current?.fit();
-      });
+      markmapRef.current.setTree(rootClone, options);
+      markmapRef.current.fit();
     }
-
-    // 嵌入在 Markdown 正文时禁用 d3-zoom 默认的 dblclick.zoom，确保双击打开独立灯箱而非局部缩放并吞噬事件
-    if (embedded || onDoubleClick) {
-      try {
-        markmapRef.current?.svg?.on('dblclick.zoom', null);
-      } catch {
-        // ignore
-      }
-    }
-
-    return () => {
-      // Keep instance intact across renders, destroy on final unmount
-    };
-  }, [rootNode, colorFunction, embedded, onDoubleClick]);
+  }, [rootNode, activePalette, isDarkTheme]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -395,11 +346,7 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
       setMatchCount(count);
 
       if (count > 0) {
-        markmapRef.current.setData(currentRootRef.current).then(() => {
-          if (matchedNodes.length > 0) {
-            markmapRef.current?.ensureVisible(matchedNodes[0] as unknown as INode);
-          }
-        });
+        markmapRef.current.focusNode(matchedNodes[0].id);
       }
     },
     []
@@ -408,13 +355,13 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
   // Zoom controls
   const handleZoomIn = () => {
     if (markmapRef.current) {
-      markmapRef.current.rescale(1.25);
+      markmapRef.current.zoomBy(1.25);
     }
   };
 
   const handleZoomOut = () => {
     if (markmapRef.current) {
-      markmapRef.current.rescale(0.8);
+      markmapRef.current.zoomBy(0.8);
     }
   };
 
@@ -426,20 +373,16 @@ export const MarkmapViewer: React.FC<MarkmapViewerProps> = ({
 
   // Expand All
   const handleExpandAll = () => {
-    if (!currentRootRef.current || !markmapRef.current) return;
-    setNodeFoldRecursively(currentRootRef.current, 999, 0);
-    markmapRef.current.setData(currentRootRef.current).then(() => {
-      markmapRef.current?.fit();
-    });
+    if (!markmapRef.current) return;
+    markmapRef.current.expandAll();
+    markmapRef.current.fit();
   };
 
   // Collapse All to Level 1
   const handleCollapseAll = () => {
-    if (!currentRootRef.current || !markmapRef.current) return;
-    setNodeFoldRecursively(currentRootRef.current, 1, 0);
-    markmapRef.current.setData(currentRootRef.current).then(() => {
-      markmapRef.current?.fit();
-    });
+    if (!markmapRef.current) return;
+    markmapRef.current.foldToLevel(1);
+    markmapRef.current.fit();
   };
 
   // Export SVG

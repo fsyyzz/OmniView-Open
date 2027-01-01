@@ -17,11 +17,11 @@ OmniView 采用轻量化、按需加载的微内核驱动架构。整个系统�
 | **01** | `MarkdownViewer` | `.md`, `.markdown` | Marked Lexer AST + KaTeX + Prism.js | 块级虚拟化、慢块预算、双向行号锚定、大纲 Heading Spy | Word/WPS 原生双列表格复制、A4 出版打印 |
 | **02** | `PlantUmlViewer` | `.puml`, `.plantuml`, `.iuml` | PlantUML Server API / 本地离线引擎 | 双栏实时编辑/预览、暗黑/明亮高对比度模式 | 300+ DPI SVG / PNG 导出、复制图像 |
 | **03** | `SvgViewer` | `.svg` | SVG v2 不可变文档模型 + 8 核心矢量工具 + SVGO | SVG Studio v2 矢量工作台、鼠标拖拽直觉起绘、双端点箭头、幽灵中点折线演化、直角走线转换 | SVGO 压缩、React JSX / Vue 3 组件导出、无损 SVG |
-| **04** | `PdfViewer` | `.pdf` | Mozilla PDF.js v4+ (Canvas 硬件加速) | Ctrl+滚轮光标锚定缩放、零白屏闪烁拉伸、抓手漫游 (Space+Drag/鼠标中键)、缩放预设菜单、中央 HUD 胶囊、多页连续/单页/双页排版 | Markdown 读书笔记导出、高清 PNG 快照、工业级系统打印 |
+| **04** | `PdfViewer` | `.pdf` | Mozilla PDF.js v6 (Canvas 硬件加速) | Ctrl+滚轮光标锚定缩放、零白屏闪烁拉伸、抓手漫游 (Space+Drag/鼠标中键)、缩放预设菜单、中央 HUD 胶囊、多页连续/单页/双页排版 | Markdown 读书笔记导出、高清 PNG 快照、工业级系统打印 |
 | **05** | `CsvViewer` | `.csv`, `.tsv` | RFC 4180 流式解析器 + 虚拟化表格 | 列宽自由拖拽、多列联合排序、字段统计画像 (Profiling) | CSV/TSV/JSON/Markdown 多格式互转导出 |
-| **06** | `MermaidViewer` | `.mmd`, `.mermaid` | Mermaid.js v11+ (安全隔离渲染) | 流程图、时序图、甘特图、类图、状态机、Git 拓扑交互视口 | 300+ DPI PNG/SVG 导出、全屏沉浸检视 |
+| **06** | `MermaidViewer` | `.mmd`, `.mermaid` | Mermaid.js v13 (安全隔离渲染) | 流程图、时序图、甘特图、类图、状态机、Git 拓扑交互视口 | 300+ DPI PNG/SVG 导出、全屏沉浸检视 |
 | **07** | `GraphvizViewer` | `.dot`, `.gv` | `@hpcc-js/wasm` (Web Worker / WASM) | 复杂有向图/无向图、多布局引擎 (dot/neato/fdp/circo) | 高清 SVG / PNG 导出、WASM 异常自愈 |
-| **08** | `MindmapViewer` | `.markmap`, `.mm`, `.mindmap`, `.km` | Markmap 矢量树引擎 + D3.js 变换 | 双向分屏编辑、节点折叠展开、思维导图与大纲双向联动 | SVG/HTML 导出、平移缩放自适应 |
+| **08** | `MindmapViewer` | `.markmap`, `.mm`, `.mindmap`, `.km` | `@markmap/parse` + `@markmap/view` 1.x | 双向分屏编辑、节点折叠展开、思维导图与大纲双向联动 | SVG/HTML 导出、平移缩放自适应 |
 | **09** | `DomainStoryViewer`| `.ddd` | 统一 DDD 5 大视图模型与领域故事引擎 | Actor/Work Object 业务模型渲染、事件风暴便利贴、上下文映射、逐帧步进回放演播 | Polyglot SVG 导出、架构代码导出 |
 | **10** | `ExcalidrawViewer` | `.excalidraw`, `.excalidraw.json` | `@excalidraw/excalidraw` 纯前端引擎 | 手绘白板工作室、自由图元绘制、图形/代码双向分屏 | 矢量 SVG/PNG 导出、模板库一键套用 |
 | **11** | `NotebookViewer` | `.ipynb` (Jupyter v4) | 纯前端离线 Notebook 语法与流式解析 | Markdown 单元格富文本渲染、代码高亮、ANSI 错误栈 | HTML 报表导出、Markdown 转换导出 |
@@ -148,7 +148,7 @@ SVG Viewer 具备可视化画布、源码双向联动与现代矢量 Studio 双�
 
 ## 6. PDF 工业级全能阅读器与交互架构 (PDF Industrial-Grade Interactive Studio)
 
-OmniView 采用 Mozilla PDF.js v4+ 真实光栅化内核，结合 React 19 并发渲染与 GPU 硬件加速技术，彻底解决传统 Webview 阅读 PDF 时的「滚轮缩放白屏闪烁」、「大倍率漫游困难」、「光标锚点跳动」三大体验顽疾：
+OmniView 采用 Mozilla PDF.js v6 真实光栅化内核，结合 React 19 并发渲染与 GPU 硬件加速技术，彻底解决传统 Webview 阅读 PDF 时的「滚轮缩放白屏闪烁」、「大倍率漫游困难」、「光标锚点跳动」三大体验顽疾：
 
 ```mermaid
 flowchart TD
@@ -261,7 +261,7 @@ OmniView 为桌面端办公文档提供零外部依赖、100% 本地沙箱离线
 - **Polyglot 双向无损导出**: 将业务模型无损序列化并内嵌至 SVG 元数据中，导出后的 SVG 可作为常规图片插入文档，也可重新拖入 OmniView 还原为可编辑的 DDD 模型。
 
 ### 9.4 MindmapViewer 与 ExcalidrawViewer
-- **MindmapViewer**: 基于 Markmap 与 D3.js 矢量树引擎，双向分屏编辑，节点平滑折叠展开，并与左侧 Markdown 目录结构双向映射；
+- **MindmapViewer**: 基于 @markmap/parse 生成结构化节点，并由 @markmap/view 绘制和交互，双向分屏编辑，节点平滑折叠展开，并与左侧 Markdown 目录结构双向映射；
 - **ExcalidrawViewer**: 基于纯前端手绘矢量画布，内置手绘图元工具栏与图形素材库，支持可视化绘制与底层 `.excalidraw` JSON 代码双向同步修改。
 
 ---

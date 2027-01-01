@@ -408,7 +408,7 @@ export const DocxTocSidebar: React.FC<DocxTocSidebarProps> = ({
                     style={{ marginLeft: `${indentPx + 16}px` }}
                     className="mt-1 mb-1.5 pl-2 border-l border-[var(--ov-border)] space-y-1"
                   >
-                    {matches.map((m) => {
+                    {matches.map((m: DocxSectionSearchMatch) => {
                       const isMatchActive = activeMatchIndex === m.matchIndex;
 
                       return (

@@ -93,13 +93,15 @@ class AppLoggerService {
     if (level === 'error' || level === 'warn') {
       try {
         const vscode = getVsCodeApi();
-        vscode.postMessage({
-          type: 'app-log',
-          level,
-          source,
-          message: item.message,
-          details: formattedDetails,
-        });
+        if (vscode) {
+          vscode.postMessage({
+            type: 'app-log',
+            level,
+            source,
+            message: item.message,
+            details: formattedDetails,
+          });
+        }
       } catch {}
     }
 

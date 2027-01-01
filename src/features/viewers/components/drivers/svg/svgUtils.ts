@@ -561,7 +561,7 @@ export function getLineToElementIndex(svgText: string, lineNum: number): number 
     const elTag = el.tagName.toLowerCase();
     if (elTag !== tagName) continue;
     const id = el.getAttribute('id');
-    const elLine = findLineInSource(svgText, elTag, id, undefined);
+    const elLine = findLineInSource(svgText, elTag, id ?? undefined, undefined);
     if (elLine === lineNum) {
       foundIndex = i;
       break;
